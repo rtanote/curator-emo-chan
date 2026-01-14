@@ -1,0 +1,124 @@
+// Database types
+export interface User {
+  id: string;
+  feedly_access_token: string | null;
+  feedly_refresh_token: string | null;
+  feedly_user_id: string | null;
+  bocco_api_key: string | null;
+  bocco_room_id: string | null;
+  delivery_start_hour: number;
+  delivery_end_hour: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Feed {
+  id: string;
+  user_id: string;
+  title: string;
+  url: string | null;
+  category: string | null;
+  feedly_category_id: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedSettings {
+  id: number;
+  feed_id: string;
+  user_id: string;
+  priority: 'high' | 'normal' | 'low';
+  always_deliver: number;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CategorySettings {
+  id: number;
+  user_id: string;
+  category: string;
+  max_articles: number;
+  enabled: number;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShortUrl {
+  id: string;
+  user_id: string;
+  original_url: string;
+  click_count: number;
+  created_at: string;
+}
+
+export interface DeliveryLog {
+  id: number;
+  user_id: string;
+  delivered_at: string;
+  category: string | null;
+  article_count: number | null;
+  message_text: string | null;
+  created_at: string;
+}
+
+export interface DailyDeliveryStatus {
+  id: number;
+  user_id: string;
+  delivery_date: string;
+  delivered: number;
+  delivered_at: string | null;
+}
+
+// Feedly types
+export interface FeedlySubscription {
+  id: string;
+  title: string;
+  website?: string;
+  categories?: FeedlyCategory[];
+}
+
+export interface FeedlyCategory {
+  id: string;
+  label: string;
+}
+
+export interface FeedlyEntry {
+  id: string;
+  title: string;
+  content?: { content: string };
+  summary?: { content: string };
+  origin?: { title: string; streamId: string };
+  alternate?: { href: string }[];
+  published: number;
+  updated?: number;
+}
+
+// Curation types
+export interface ScoredEntry extends FeedlyEntry {
+  score: number;
+  reason: string;
+  feedId: string;
+  category: string;
+}
+
+export interface CurationResult {
+  category: string;
+  articles: ScoredEntry[];
+  summary: string;
+  shortUrls: string[];
+}
+
+// BOCCO emo types
+export interface BoccoMessage {
+  text: string;
+  urls?: string[];
+}
+
+export interface RadarEvent {
+  room_id: string;
+  timestamp: string;
+  event_type: string;
+}

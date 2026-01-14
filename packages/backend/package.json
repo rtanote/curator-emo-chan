@@ -1,0 +1,24 @@
+{
+  "name": "@bocco-news-curator/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:node": "tsx watch src/index.ts",
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 execute bocco-news-db --local --file=./src/db/schema.sql",
+    "db:migrate:remote": "wrangler d1 execute bocco-news-db --file=./src/db/schema.sql"
+  },
+  "dependencies": {
+    "hono": "^4.3.0",
+    "nanoid": "^5.0.7",
+    "openai": "^4.47.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240512.0",
+    "tsx": "^4.10.0",
+    "wrangler": "^3.57.0"
+  }
+}

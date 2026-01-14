@@ -1,0 +1,73 @@
+import { Hono } from 'hono';
+import type { Env } from '../index';
+import type { User } from '../types';
+
+export const userRoutes = new Hono<{ Bindings: Env }>();
+
+// GET /api/user/settings - Get user settings
+userRoutes.get('/settings', async (c) => {
+  const userId = 'default';
+
+  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
+
+  if (!user) {
+    return c.json({ error: 'User not found' }, 404);
+  }
+
+  return c.json({
+    id: user.id,
+    feedlyConnected: !!user.feedly_access_token,
+    feedlyUserId: user.feedly_user_id,
+    boccoConfigured: !!user.bocco_api_key && !!user.bocco_room_id,
+    deliveryStartHour: user.delivery_start_hour,
+    deliveryEndHour: user.delivery_end_hour,
+  });
+});
+
+// PUT /api/user/settings - Update user settings
+userRoutes.put('/settings', async (c) => {
+  const userId = 'default';
+  const body = await c.req.json<{
+    bocco_api_key?: string;
+    bocco_room_id?: string;
+    delivery_start_hour?: number;
+    delivery_end_hour?: number;
+  }>();
+
+  const now = new Date().toISOString();
+
+  // Build dynamic update query
+  const updates: string[] = [];
+  const values: (string | number)[] = [];
+
+  if (body.bocco_api_key !== undefined) {
+    updates.push('bocco_api_key = ?');
+    values.push(body.bocco_api_key);
+  }
+  if (body.bocco_room_id !== undefined) {
+    updates.push('bocco_room_id = ?');
+    values.push(body.bocco_room_id);
+  }
+  if (body.delivery_start_hour !== undefined) {
+    updates.push('delivery_start_hour = ?');
+    values.push(body.delivery_start_hour);
+  }
+  if (body.delivery_end_hour !== undefined) {
+    updates.push('delivery_end_hour = ?');
+    values.push(body.delivery_end_hour);
+  }
+
+  if (updates.length === 0) {
+    return c.json({ error: 'No fields to update' }, 400);
+  }
+
+  updates.push('updated_at = ?');
+  values.push(now);
+  values.push(userId);
+
+  await c.env.DB.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`)
+    .bind(...values)
+    .run();
+
+  return c.json({ success: true });
+});

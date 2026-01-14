@@ -1,0 +1,129 @@
+const API_BASE = '/api';
+
+export async function fetchApi<T>(
+  endpoint: string,
+  options?: RequestInit
+): Promise<T> {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Unknown error' }));
+    throw new Error(error.error || `API error: ${response.status}`);
+  }
+
+  return response.json();
+}
+
+// User settings
+export async function getUserSettings() {
+  return fetchApi<{
+    id: string;
+    feedlyConnected: boolean;
+    feedlyUserId: string | null;
+    boccoConfigured: boolean;
+    deliveryStartHour: number;
+    deliveryEndHour: number;
+  }>('/user/settings');
+}
+
+export async function updateUserSettings(settings: {
+  bocco_api_key?: string;
+  bocco_room_id?: string;
+  delivery_start_hour?: number;
+  delivery_end_hour?: number;
+}) {
+  return fetchApi<{ success: boolean }>('/user/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  });
+}
+
+// Feeds
+export interface Feed {
+  id: string;
+  user_id: string;
+  title: string;
+  url: string | null;
+  category: string | null;
+  priority: 'high' | 'normal' | 'low' | null;
+  always_deliver: number | null;
+  enabled: number | null;
+}
+
+export async function getFeeds() {
+  return fetchApi<{ feeds: Feed[] }>('/feeds');
+}
+
+export async function syncFeeds() {
+  return fetchApi<{ success: boolean; added: number; updated: number; removed: number }>(
+    '/feeds/sync',
+    { method: 'POST' }
+  );
+}
+
+export async function updateFeedSettings(
+  feedId: string,
+  settings: {
+    priority?: 'high' | 'normal' | 'low';
+    always_deliver?: boolean;
+    enabled?: boolean;
+  }
+) {
+  return fetchApi<{ success: boolean }>(`/feeds/${encodeURIComponent(feedId)}/settings`, {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  });
+}
+
+// Categories
+export interface Category {
+  category: string;
+  feed_count: number;
+  max_articles: number | null;
+  enabled: number | null;
+  display_order: number | null;
+}
+
+export async function getCategories() {
+  return fetchApi<{ categories: Category[] }>('/categories');
+}
+
+export async function updateCategorySettings(
+  categoryName: string,
+  settings: {
+    max_articles?: number;
+    enabled?: boolean;
+    display_order?: number;
+  }
+) {
+  return fetchApi<{ success: boolean }>(`/categories/${encodeURIComponent(categoryName)}`, {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  });
+}
+
+// Delivery
+export interface DeliveryLog {
+  id: number;
+  user_id: string;
+  delivered_at: string;
+  category: string | null;
+  article_count: number | null;
+  message_text: string | null;
+}
+
+export async function getDeliveryHistory(limit = 20, offset = 0) {
+  return fetchApi<{ logs: DeliveryLog[] }>(`/delivery/history?limit=${limit}&offset=${offset}`);
+}
+
+export async function triggerDelivery() {
+  return fetchApi<{ success: boolean; result: unknown }>('/delivery/trigger', {
+    method: 'POST',
+  });
+}
