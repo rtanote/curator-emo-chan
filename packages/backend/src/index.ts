@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
-import { authRoutes } from './routes/auth';
 import { feedsRoutes } from './routes/feeds';
 import { categoriesRoutes } from './routes/categories';
 import { deliveryRoutes } from './routes/delivery';
@@ -10,9 +9,6 @@ import { shortUrlRoutes } from './routes/shortUrl';
 
 export type Env = {
   DB: D1Database;
-  FEEDLY_CLIENT_ID: string;
-  FEEDLY_CLIENT_SECRET: string;
-  FEEDLY_REDIRECT_URI: string;
   OPENAI_API_KEY: string;
   BOCCO_WEBHOOK_SECRET: string;
   APP_BASE_URL: string;
@@ -37,7 +33,6 @@ app.get('/', (c) => {
 });
 
 // Routes
-app.route('/api/auth', authRoutes);
 app.route('/api/user', userRoutes);
 app.route('/api/feeds', feedsRoutes);
 app.route('/api/categories', categoriesRoutes);

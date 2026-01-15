@@ -33,7 +33,11 @@ export async function getUserSettings() {
 }
 
 export async function updateUserSettings(settings: {
-  bocco_api_key?: string;
+  feedly_user_id?: string;
+  feedly_access_token?: string;
+  feedly_refresh_token?: string;
+  bocco_access_token?: string;
+  bocco_refresh_token?: string;
   bocco_room_id?: string;
   delivery_start_hour?: number;
   delivery_end_hour?: number;

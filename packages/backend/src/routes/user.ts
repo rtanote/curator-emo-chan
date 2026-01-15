@@ -18,7 +18,7 @@ userRoutes.get('/settings', async (c) => {
     id: user.id,
     feedlyConnected: !!user.feedly_access_token,
     feedlyUserId: user.feedly_user_id,
-    boccoConfigured: !!user.bocco_api_key && !!user.bocco_room_id,
+    boccoConfigured: !!user.bocco_access_token && !!user.bocco_room_id,
     deliveryStartHour: user.delivery_start_hour,
     deliveryEndHour: user.delivery_end_hour,
   });
@@ -28,7 +28,11 @@ userRoutes.get('/settings', async (c) => {
 userRoutes.put('/settings', async (c) => {
   const userId = 'default';
   const body = await c.req.json<{
-    bocco_api_key?: string;
+    feedly_user_id?: string;
+    feedly_access_token?: string;
+    feedly_refresh_token?: string;
+    bocco_access_token?: string;
+    bocco_refresh_token?: string;
     bocco_room_id?: string;
     delivery_start_hour?: number;
     delivery_end_hour?: number;
@@ -40,9 +44,25 @@ userRoutes.put('/settings', async (c) => {
   const updates: string[] = [];
   const values: (string | number)[] = [];
 
-  if (body.bocco_api_key !== undefined) {
-    updates.push('bocco_api_key = ?');
-    values.push(body.bocco_api_key);
+  if (body.feedly_user_id !== undefined) {
+    updates.push('feedly_user_id = ?');
+    values.push(body.feedly_user_id);
+  }
+  if (body.feedly_access_token !== undefined) {
+    updates.push('feedly_access_token = ?');
+    values.push(body.feedly_access_token);
+  }
+  if (body.feedly_refresh_token !== undefined) {
+    updates.push('feedly_refresh_token = ?');
+    values.push(body.feedly_refresh_token);
+  }
+  if (body.bocco_access_token !== undefined) {
+    updates.push('bocco_access_token = ?');
+    values.push(body.bocco_access_token);
+  }
+  if (body.bocco_refresh_token !== undefined) {
+    updates.push('bocco_refresh_token = ?');
+    values.push(body.bocco_refresh_token);
   }
   if (body.bocco_room_id !== undefined) {
     updates.push('bocco_room_id = ?');

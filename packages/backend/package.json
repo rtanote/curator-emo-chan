@@ -12,6 +12,7 @@
     "db:migrate:remote": "wrangler d1 execute bocco-news-db --file=./src/db/schema.sql"
   },
   "dependencies": {
+    "@ux-xu/emo-platform-api-nodejs": "^1.0.2",
     "hono": "^4.3.0",
     "nanoid": "^5.0.7",
     "openai": "^4.47.0"

@@ -4,7 +4,8 @@ export interface User {
   feedly_access_token: string | null;
   feedly_refresh_token: string | null;
   feedly_user_id: string | null;
-  bocco_api_key: string | null;
+  bocco_access_token: string | null;
+  bocco_refresh_token: string | null;
   bocco_room_id: string | null;
   delivery_start_hour: number;
   delivery_end_hour: number;

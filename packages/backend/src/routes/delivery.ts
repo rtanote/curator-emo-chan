@@ -5,19 +5,22 @@ import type { DeliveryLog, User } from '../types';
 
 export const deliveryRoutes = new Hono<{ Bindings: Env }>();
 
-// POST /api/delivery/trigger - Manual delivery trigger
+// POST /api/delivery/trigger - Manual delivery trigger (async)
 deliveryRoutes.post('/trigger', async (c) => {
   const userId = 'default';
 
-  const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY, c.env.APP_BASE_URL);
+  const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
 
-  try {
-    const result = await deliveryService.executeDelivery(userId);
-    return c.json({ success: true, result });
-  } catch (error) {
-    console.error('Delivery error:', error);
-    return c.json({ error: 'Failed to execute delivery' }, 500);
-  }
+  // Execute delivery in background using waitUntil
+  const deliveryPromise = deliveryService.executeDelivery(userId).catch((error) => {
+    console.error('Background delivery error:', error);
+  });
+
+  // Use waitUntil to keep the worker alive for the background task
+  c.executionCtx.waitUntil(deliveryPromise);
+
+  // Return immediately
+  return c.json({ success: true, message: '配信を開始しました' });
 });
 
 // GET /api/delivery/history - Get delivery history
@@ -75,7 +78,7 @@ deliveryRoutes.post('/webhook/bocco/radar', async (c) => {
   }
 
   // Check if already delivered today
-  const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY, c.env.APP_BASE_URL);
+  const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
   const alreadyDelivered = await deliveryService.isDeliveredToday(userId);
 
   if (alreadyDelivered) {

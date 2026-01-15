@@ -19,13 +19,9 @@ export class CurationEngine {
     type FeedWithSettings = Feed & Partial<FeedSettings>;
     const feedMap = new Map<string, FeedWithSettings>(feeds.map((f) => [f.id, f]));
 
-    // Prepare articles for scoring
-    const articlesToScore = entries.map((entry) => ({
-      id: entry.id,
-      title: entry.title,
-      summary: entry.summary?.content?.slice(0, 500) ?? entry.content?.content?.slice(0, 500) ?? '',
-      feedId: entry.origin?.streamId ?? '',
-    }));
+    // Process in batches to avoid token limits
+    const BATCH_SIZE = 15;
+    const scoreMap = new Map<string, { score: number; reason: string }>();
 
     // Get always deliver feed titles for context
     const alwaysDeliverTitles = feeds
@@ -34,80 +30,90 @@ export class CurationEngine {
 
     const categories = [...new Set(feeds.map((f) => f.category).filter(Boolean))];
 
-    const prompt = `You are a news curator. Score the following articles by relevance on a scale of 1-10.
+    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+      const batch = entries.slice(i, i + BATCH_SIZE);
+
+      const articlesToScore = batch.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        summary: entry.summary?.content?.slice(0, 200) ?? entry.content?.content?.slice(0, 200) ?? '',
+      }));
+
+      const prompt = `You are a news curator. Score the following articles by relevance on a scale of 1-10.
 
 User Profile:
 - Priority feeds: ${alwaysDeliverTitles.join(', ') || 'None'}
 - Interest categories: ${categories.join(', ')}
 
 Articles:
-${articlesToScore
-  .map(
-    (a, i) => `${i + 1}. [${a.id}] "${a.title}"
-   Summary: ${a.summary.slice(0, 200)}...`
-  )
-  .join('\n\n')}
+${articlesToScore.map((a, idx) => `${idx + 1}. "${a.title}"\n   ${a.summary.slice(0, 100)}`).join('\n')}
 
-Output as JSON array:
+Output as JSON array with ${articlesToScore.length} items:
 [{"id": "article_id", "score": 8, "reason": "brief reason"}]
 
 Only output the JSON array, nothing else.`;
 
-    try {
-      const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.3,
-        max_tokens: 2000,
-      });
+      try {
+        const response = await this.openai.chat.completions.create({
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.3,
+          max_tokens: 1000,
+        });
 
-      const content = response.choices[0]?.message?.content ?? '[]';
-      const scores: { id: string; score: number; reason: string }[] = JSON.parse(content);
+        const content = response.choices[0]?.message?.content ?? '[]';
 
-      const scoreMap = new Map(scores.map((s) => [s.id, s]));
-
-      return entries.map((entry) => {
-        const feedId = entry.origin?.streamId ?? '';
-        const feed = feedMap.get(feedId);
-        const scoring = scoreMap.get(entry.id);
-
-        let score = scoring?.score ?? 5;
-
-        // Boost score for always deliver feeds
-        if (alwaysDeliverFeedIds.has(feedId)) {
-          score = Math.min(10, score + 3);
+        // Try to extract JSON from response
+        let jsonContent = content.trim();
+        const jsonMatch = jsonContent.match(/\[[\s\S]*\]/);
+        if (jsonMatch) {
+          jsonContent = jsonMatch[0];
         }
 
-        // Boost score for high priority feeds
-        if (feed?.priority === 'high') {
-          score = Math.min(10, score + 1);
-        } else if (feed?.priority === 'low') {
-          score = Math.max(1, score - 1);
-        }
+        const scores: { id: string; score: number; reason: string }[] = JSON.parse(jsonContent);
 
-        return {
-          ...entry,
-          score,
-          reason: scoring?.reason ?? 'No reason provided',
-          feedId,
-          category: feed?.category ?? 'Uncategorized',
-        };
-      });
-    } catch (error) {
-      console.error('Scoring error:', error);
-      // Return with default scores on error
-      return entries.map((entry) => {
-        const feedId = entry.origin?.streamId ?? '';
-        const feed = feedMap.get(feedId);
-        return {
-          ...entry,
-          score: alwaysDeliverFeedIds.has(feedId) ? 8 : 5,
-          reason: 'Default score',
-          feedId,
-          category: feed?.category ?? 'Uncategorized',
-        };
-      });
+        // Map scores by index since IDs may not match exactly
+        scores.forEach((s, idx) => {
+          if (idx < batch.length) {
+            scoreMap.set(batch[idx].id, { score: s.score, reason: s.reason });
+          }
+        });
+      } catch (error) {
+        console.error('Batch scoring error:', error);
+        // Use default scores for this batch
+        batch.forEach((entry) => {
+          scoreMap.set(entry.id, { score: 5, reason: 'Default score' });
+        });
+      }
     }
+
+    return entries.map((entry) => {
+      const feedId = entry.origin?.streamId ?? '';
+      const feed = feedMap.get(feedId);
+      const scoring = scoreMap.get(entry.id);
+
+      let score = scoring?.score ?? 5;
+
+      // Boost score for always deliver feeds
+      if (alwaysDeliverFeedIds.has(feedId)) {
+        score = Math.min(10, score + 3);
+      }
+
+      // Boost score for high priority feeds
+      if (feed?.priority === 'high') {
+        score = Math.min(10, score + 1);
+      } else if (feed?.priority === 'low') {
+        score = Math.max(1, score - 1);
+      }
+
+      return {
+        ...entry,
+        score,
+        reason: scoring?.reason ?? 'No reason provided',
+        feedId,
+        category: feed?.category ?? 'Uncategorized',
+      };
+    });
   }
 
   selectTopArticles(
@@ -129,7 +135,8 @@ Only output the JSON array, nothing else.`;
     // Select top articles per category
     for (const [category, entries] of byCategory) {
       const settings = categorySettings.get(category);
-      if (settings?.enabled === 0) continue;
+      // Skip if explicitly disabled OR if no settings exist (default to disabled)
+      if (!settings || settings.enabled === 0) continue;
 
       const maxArticles = settings?.max_articles ?? 3;
 
@@ -146,20 +153,31 @@ Only output the JSON array, nothing else.`;
   async generateSummary(category: string, articles: ScoredEntry[]): Promise<string> {
     if (articles.length === 0) return '';
 
-    const prompt = `You are a scriptwriter for BOCCO emo voice messages.
-Summarize the following articles in a voice-friendly format.
+    // Build article info with content and source name
+    const articleInfos = articles.map((a, i) => {
+      const content = a.summary?.content ?? a.content?.content ?? '';
+      const cleanContent = content.replace(/<[^>]*>/g, '').slice(0, 300);
+      const sourceName = a.origin?.title ?? '不明なソース';
+      return `${i + 1}. ソース: "${sourceName}"
+   タイトル: "${a.title}"
+   内容: ${cleanContent}`;
+    });
 
-Constraints:
-- Maximum 250 characters
-- Conversational, natural speech style in Japanese
-- Key points only
-- Number items based on article count (e.g., "1つ目は...", "2つ目は...")
+    const prompt = `あなたはBOCCO emoの音声メッセージのライターです。
+以下のニュース記事を要約して、音声で聞きやすい形式にしてください。
 
-Category: ${category}
-Articles:
-${articles.map((a, i) => `${i + 1}. "${a.title}"`).join('\n')}
+制約:
+- 最大250文字以内
+- 自然な日本語の話し言葉
+- 各記事の内容のポイントを簡潔にまとめる
+- 必ずソース名（ブログ名やサイト名）を含める（例: 「シュミットブログ」から「〇〇」について。「最果タヒ.blog」から「〇〇」の話題です。）
+- URLは含めない
 
-Output only the summary text, nothing else.`;
+カテゴリ: ${category}
+記事一覧:
+${articleInfos.join('\n\n')}
+
+要約文のみを出力してください。`;
 
     try {
       const response = await this.openai.chat.completions.create({

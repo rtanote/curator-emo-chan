@@ -1,42 +1,87 @@
 import type { User, Feed, FeedSettings, CategorySettings, CurationResult } from '../types';
 import { FeedlySyncService } from './feedly';
 import { CurationEngine } from './curation';
-import { UrlShortener } from './shortener';
 
-const BOCCO_API_BASE = 'https://platform-api.bocco.me/alpha';
+const BOCCO_API_BASE = 'https://platform-api.bocco.me';
 
 export class BoccoDeliveryService {
   private feedlyService: FeedlySyncService;
   private curationEngine: CurationEngine;
-  private baseUrl: string;
 
   constructor(
     private db: D1Database,
-    openaiApiKey: string,
-    baseUrl: string = 'http://localhost:8787'
+    openaiApiKey: string
   ) {
     this.feedlyService = new FeedlySyncService(db);
     this.curationEngine = new CurationEngine(openaiApiKey);
-    this.baseUrl = baseUrl;
   }
 
-  async sendMessage(roomId: string, apiKey: string, text: string): Promise<void> {
-    const response = await fetch(`${BOCCO_API_BASE}/rooms/${roomId}/messages`, {
+  /**
+   * Send text message to BOCCO emo using Platform API
+   * API docs: https://platform-api.bocco.me/dashboard/api-docs#post-/v1/rooms/-room_uuid-/messages/text
+   */
+  async sendMessage(roomId: string, accessToken: string, text: string): Promise<void> {
+    const response = await fetch(`${BOCCO_API_BASE}/v1/rooms/${roomId}/messages/text`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        'Authorization': `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({
-        text,
-        media: 'text',
-      }),
+      body: JSON.stringify({ text }),
     });
 
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`BOCCO API error: ${response.status} - ${errorText}`);
     }
+  }
+
+  /**
+   * Get list of rooms from BOCCO emo Platform API
+   * API docs: https://platform-api.bocco.me/dashboard/api-docs#get-/v1/rooms
+   */
+  async getRooms(accessToken: string): Promise<{ uuid: string; name: string }[]> {
+    const response = await fetch(`${BOCCO_API_BASE}/v1/rooms`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`BOCCO API error: ${response.status} - ${errorText}`);
+    }
+
+    const data = (await response.json()) as { rooms: { uuid: string; name: string }[] };
+    return data.rooms;
+  }
+
+  /**
+   * Refresh access token using refresh token
+   * API docs: https://platform-api.bocco.me/dashboard/api-docs#post-/oauth/token/refresh
+   */
+  async refreshAccessToken(
+    refreshToken: string
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const response = await fetch(`${BOCCO_API_BASE}/oauth/token/refresh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`BOCCO token refresh error: ${response.status} - ${errorText}`);
+    }
+
+    const data = (await response.json()) as { access_token: string; refresh_token: string };
+    return {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+    };
   }
 
   async isDeliveredToday(userId: string): Promise<boolean> {
@@ -74,9 +119,11 @@ export class BoccoDeliveryService {
       throw new Error('User not found');
     }
 
-    if (!user.bocco_api_key || !user.bocco_room_id) {
+    if (!user.bocco_access_token || !user.bocco_room_id) {
       throw new Error('BOCCO emo not configured');
     }
+
+    let accessToken = user.bocco_access_token;
 
     // Get feeds with settings
     const feedsResult = await this.db
@@ -111,7 +158,7 @@ export class BoccoDeliveryService {
       // Send "no news" message
       await this.sendMessage(
         user.bocco_room_id,
-        user.bocco_api_key,
+        accessToken,
         'おはようございます！今日は新しいニュースがありませんでした。'
       );
       return [];
@@ -130,16 +177,13 @@ export class BoccoDeliveryService {
       categorySettings
     );
 
-    // Create URL shortener
-    const shortener = new UrlShortener(this.db, this.baseUrl);
-
     const results: CurationResult[] = [];
     const now = new Date().toISOString();
 
     // Send greeting message
     await this.sendMessage(
       user.bocco_room_id,
-      user.bocco_api_key,
+      accessToken,
       'おはようございます！今日のニュースをお届けします。'
     );
 
@@ -150,29 +194,14 @@ export class BoccoDeliveryService {
       // Generate summary
       const summary = await this.curationEngine.generateSummary(category, articles);
 
-      // Create short URLs
+      // Message is the summary only (no URLs)
+      const message = summary.length > 250 ? summary.slice(0, 247) + '...' : summary;
+
+      // Note: Short URLs are stored for reference but not included in the message
       const shortUrls: string[] = [];
-      for (const article of articles) {
-        const originalUrl = article.alternate?.[0]?.href;
-        if (originalUrl) {
-          const shortUrl = await shortener.shorten(userId, originalUrl);
-          shortUrls.push(shortUrl);
-        }
-      }
-
-      // Build message with URLs
-      let message = summary;
-      if (shortUrls.length > 0) {
-        message += `\n\n詳しくはこちら: ${shortUrls.join(' ')}`;
-      }
-
-      // Ensure message doesn't exceed limit
-      if (message.length > 250) {
-        message = summary.slice(0, 247) + '...';
-      }
 
       // Send message to BOCCO emo
-      await this.sendMessage(user.bocco_room_id, user.bocco_api_key, message);
+      await this.sendMessage(user.bocco_room_id, accessToken, message);
 
       // Log delivery
       await this.db

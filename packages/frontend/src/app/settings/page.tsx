@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,27 +12,20 @@ import { ArrowLeft, Loader2, CheckCircle, XCircle, ExternalLink } from 'lucide-r
 
 export default function SettingsPage() {
   const { toast } = useToast();
-  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
     feedlyConnected: false,
-    feedlyUserId: null as string | null,
-    boccoApiKey: '',
+    feedlyUserId: '',
+    feedlyAccessToken: '',
+    feedlyRefreshToken: '',
+    boccoConnected: false,
+    boccoAccessToken: '',
+    boccoRefreshToken: '',
     boccoRoomId: '',
     deliveryStartHour: 6,
     deliveryEndHour: 9,
   });
-
-  useEffect(() => {
-    // Check for OAuth callback
-    if (searchParams.get('connected') === 'true') {
-      toast({
-        title: 'Feedly連携完了',
-        description: 'Feedlyアカウントが正常に連携されました。',
-      });
-    }
-  }, [searchParams, toast]);
 
   useEffect(() => {
     async function loadSettings() {
@@ -41,14 +33,17 @@ export default function SettingsPage() {
         const data = await getUserSettings();
         setSettings({
           feedlyConnected: data.feedlyConnected,
-          feedlyUserId: data.feedlyUserId,
-          boccoApiKey: '',
+          feedlyUserId: data.feedlyUserId ?? '',
+          feedlyAccessToken: '',
+          feedlyRefreshToken: '',
+          boccoConnected: data.boccoConfigured,
+          boccoAccessToken: '',
+          boccoRefreshToken: '',
           boccoRoomId: '',
           deliveryStartHour: data.deliveryStartHour,
           deliveryEndHour: data.deliveryEndHour,
         });
       } catch (error) {
-        // User might not exist yet
         console.log('Settings not found, using defaults');
       } finally {
         setLoading(false);
@@ -62,7 +57,11 @@ export default function SettingsPage() {
     setSaving(true);
     try {
       await updateUserSettings({
-        bocco_api_key: settings.boccoApiKey || undefined,
+        feedly_user_id: settings.feedlyUserId || undefined,
+        feedly_access_token: settings.feedlyAccessToken || undefined,
+        feedly_refresh_token: settings.feedlyRefreshToken || undefined,
+        bocco_access_token: settings.boccoAccessToken || undefined,
+        bocco_refresh_token: settings.boccoRefreshToken || undefined,
         bocco_room_id: settings.boccoRoomId || undefined,
         delivery_start_hour: settings.deliveryStartHour,
         delivery_end_hour: settings.deliveryEndHour,
@@ -71,6 +70,13 @@ export default function SettingsPage() {
         title: '保存完了',
         description: '設定を保存しました。',
       });
+      // Update connected status
+      if (settings.feedlyAccessToken) {
+        setSettings((prev) => ({ ...prev, feedlyConnected: true }));
+      }
+      if (settings.boccoAccessToken) {
+        setSettings((prev) => ({ ...prev, boccoConnected: true }));
+      }
     } catch (error) {
       toast({
         title: 'エラー',
@@ -80,10 +86,6 @@ export default function SettingsPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleConnectFeedly = () => {
-    window.location.href = '/api/auth/feedly';
   };
 
   if (loading) {
@@ -109,36 +111,65 @@ export default function SettingsPage() {
       </div>
 
       <div className="space-y-6">
-        {/* Feedly Connection */}
+        {/* Feedly Settings */}
         <Card>
           <CardHeader>
-            <CardTitle>Feedly連携</CardTitle>
-            <CardDescription>FeedlyアカウントとRSSフィードを同期します</CardDescription>
+            <CardTitle className="flex items-center gap-2">
+              Feedly連携
+              {settings.feedlyConnected ? (
+                <CheckCircle className="h-5 w-5 text-green-500" />
+              ) : (
+                <XCircle className="h-5 w-5 text-red-500" />
+              )}
+            </CardTitle>
+            <CardDescription>
+              <a
+                href="https://feedly.com/v3/auth/dev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-500 hover:underline inline-flex items-center gap-1"
+              >
+                Feedly Developer Portal
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              からトークンを取得して入力してください
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {settings.feedlyConnected ? (
-                  <>
-                    <CheckCircle className="h-5 w-5 text-green-500" />
-                    <span>接続済み</span>
-                    {settings.feedlyUserId && (
-                      <span className="text-sm text-muted-foreground">
-                        ({settings.feedlyUserId})
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="h-5 w-5 text-red-500" />
-                    <span>未接続</span>
-                  </>
-                )}
-              </div>
-              <Button onClick={handleConnectFeedly} variant={settings.feedlyConnected ? 'outline' : 'default'}>
-                <ExternalLink className="mr-2 h-4 w-4" />
-                {settings.feedlyConnected ? '再接続' : 'Feedlyと連携'}
-              </Button>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="feedly-user-id">ユーザーID</Label>
+              <Input
+                id="feedly-user-id"
+                placeholder="Feedly User ID"
+                value={settings.feedlyUserId}
+                onChange={(e) => setSettings({ ...settings, feedlyUserId: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="feedly-access-token">アクセストークン</Label>
+              <Input
+                id="feedly-access-token"
+                type="password"
+                placeholder="Access Token"
+                value={settings.feedlyAccessToken}
+                onChange={(e) => setSettings({ ...settings, feedlyAccessToken: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                {settings.feedlyConnected ? '変更する場合のみ入力' : '必須'}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="feedly-refresh-token">リフレッシュトークン</Label>
+              <Input
+                id="feedly-refresh-token"
+                type="password"
+                placeholder="Refresh Token"
+                value={settings.feedlyRefreshToken}
+                onChange={(e) => setSettings({ ...settings, feedlyRefreshToken: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                {settings.feedlyConnected ? '変更する場合のみ入力' : '必須'}
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -146,28 +177,65 @@ export default function SettingsPage() {
         {/* BOCCO emo Settings */}
         <Card>
           <CardHeader>
-            <CardTitle>BOCCO emo設定</CardTitle>
-            <CardDescription>BOCCO emo Platform APIの認証情報を設定します</CardDescription>
+            <CardTitle className="flex items-center gap-2">
+              BOCCO emo設定
+              {settings.boccoConnected ? (
+                <CheckCircle className="h-5 w-5 text-green-500" />
+              ) : (
+                <XCircle className="h-5 w-5 text-red-500" />
+              )}
+            </CardTitle>
+            <CardDescription>
+              BOCCO emo Platform APIの認証情報を設定します。
+              <a
+                href="https://platform-api.bocco.me/dashboard/api-docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-500 hover:underline inline-flex items-center gap-1 ml-1"
+              >
+                API Docs
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="bocco-api-key">APIキー</Label>
+              <Label htmlFor="bocco-access-token">アクセストークン</Label>
               <Input
-                id="bocco-api-key"
+                id="bocco-access-token"
                 type="password"
-                placeholder="APIキーを入力"
-                value={settings.boccoApiKey}
-                onChange={(e) => setSettings({ ...settings, boccoApiKey: e.target.value })}
+                placeholder="Access Token"
+                value={settings.boccoAccessToken}
+                onChange={(e) => setSettings({ ...settings, boccoAccessToken: e.target.value })}
               />
+              <p className="text-xs text-muted-foreground">
+                {settings.boccoConnected ? '変更する場合のみ入力' : '必須'}
+              </p>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bocco-room-id">ルームID</Label>
+              <Label htmlFor="bocco-refresh-token">リフレッシュトークン</Label>
+              <Input
+                id="bocco-refresh-token"
+                type="password"
+                placeholder="Refresh Token"
+                value={settings.boccoRefreshToken}
+                onChange={(e) => setSettings({ ...settings, boccoRefreshToken: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                {settings.boccoConnected ? '変更する場合のみ入力' : '必須'}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="bocco-room-id">ルームID (UUID)</Label>
               <Input
                 id="bocco-room-id"
-                placeholder="ルームIDを入力"
+                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                 value={settings.boccoRoomId}
                 onChange={(e) => setSettings({ ...settings, boccoRoomId: e.target.value })}
               />
+              <p className="text-xs text-muted-foreground">
+                GET /v1/rooms で取得できるroom UUID
+              </p>
             </div>
           </CardContent>
         </Card>
