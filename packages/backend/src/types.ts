@@ -73,6 +73,18 @@ export interface DailyDeliveryStatus {
   delivered_at: string | null;
 }
 
+export interface PendingDelivery {
+  id: number;
+  user_id: string;
+  delivery_date: string;
+  category: string;
+  article_count: number;
+  message_text: string;
+  generated_at: string;
+  delivered: number;
+  delivered_at: string | null;
+}
+
 // Feedly types
 export interface FeedlySubscription {
   id: string;

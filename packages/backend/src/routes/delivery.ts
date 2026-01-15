@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../index';
 import { BoccoDeliveryService } from '../services/bocco';
-import type { DeliveryLog, User, BoccoWebhookPayload } from '../types';
+import type { DeliveryLog, User, BoccoWebhookPayload, PendingDelivery } from '../types';
 
 export const deliveryRoutes = new Hono<{ Bindings: Env }>();
 export const webhookRoutes = new Hono<{ Bindings: Env }>();
@@ -71,7 +71,51 @@ deliveryRoutes.post('/reset-today', async (c) => {
     .bind(userId, today)
     .run();
 
+  // Also delete pending deliveries for today
+  await c.env.DB.prepare(
+    'DELETE FROM pending_deliveries WHERE user_id = ? AND delivery_date = ?'
+  )
+    .bind(userId, today)
+    .run();
+
   return c.json({ success: true, message: `Reset delivery status for ${today}` });
+});
+
+// POST /api/delivery/pre-generate - Pre-generate delivery content (called by scheduled job)
+deliveryRoutes.post('/pre-generate', async (c) => {
+  const userId = 'default';
+
+  const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
+
+  // Execute pre-generation in background
+  const preGenPromise = deliveryService.preGenerateDelivery(userId).catch((error) => {
+    console.error('Pre-generation error:', error);
+  });
+
+  c.executionCtx.waitUntil(preGenPromise);
+
+  return c.json({ success: true, message: '事前生成を開始しました' });
+});
+
+// GET /api/delivery/pending - Get pending deliveries for today
+deliveryRoutes.get('/pending', async (c) => {
+  const userId = 'default';
+  const today = new Date().toISOString().split('T')[0];
+
+  const pending = await c.env.DB.prepare(
+    `SELECT * FROM pending_deliveries
+     WHERE user_id = ? AND delivery_date = ?
+     ORDER BY id ASC`
+  )
+    .bind(userId, today)
+    .all<PendingDelivery>();
+
+  return c.json({
+    date: today,
+    pending: pending.results,
+    count: pending.results.length,
+    undelivered: pending.results.filter((p) => p.delivered === 0).length,
+  });
 });
 
 // POST /api/webhook/bocco/radar - BOCCO radar webhook receiver
@@ -122,7 +166,23 @@ webhookRoutes.post('/bocco/radar', async (c) => {
     return c.json({ success: true, message: 'Already delivered today' });
   }
 
-  // Execute delivery in background
+  // Check if there are pre-generated pending deliveries
+  const hasPending = await deliveryService.hasPendingDeliveries(userId);
+
+  if (hasPending) {
+    // Send pre-generated content instantly (no OpenAI calls needed)
+    console.log('Sending pre-generated pending deliveries...');
+    const sendPromise = deliveryService.sendPendingDeliveries(userId).catch((error) => {
+      console.error('Pending delivery send error:', error);
+    });
+
+    c.executionCtx.waitUntil(sendPromise);
+
+    return c.json({ success: true, message: 'Pending deliveries sent' });
+  }
+
+  // Fallback: Execute full delivery in background (slower, with OpenAI calls)
+  console.log('No pending deliveries, executing full delivery...');
   const deliveryPromise = deliveryService.executeDelivery(userId).catch((error) => {
     console.error('Radar-triggered delivery error:', error);
   });

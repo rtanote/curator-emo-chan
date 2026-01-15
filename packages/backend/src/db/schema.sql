@@ -90,6 +90,20 @@ CREATE TABLE IF NOT EXISTS daily_delivery_status (
   UNIQUE(user_id, delivery_date)
 );
 
+-- Pending deliveries table (pre-generated content waiting for radar trigger)
+CREATE TABLE IF NOT EXISTS pending_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  delivery_date TEXT NOT NULL,
+  category TEXT NOT NULL,
+  article_count INTEGER NOT NULL,
+  message_text TEXT NOT NULL,
+  generated_at TEXT NOT NULL,
+  delivered INTEGER DEFAULT 0,
+  delivered_at TEXT,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_feeds_user_id ON feeds(user_id);
 CREATE INDEX IF NOT EXISTS idx_feeds_category ON feeds(category);
@@ -99,6 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_short_urls_user_id ON short_urls(user_id);
 CREATE INDEX IF NOT EXISTS idx_delivery_logs_user_id ON delivery_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_delivery_logs_delivered_at ON delivery_logs(delivered_at);
 CREATE INDEX IF NOT EXISTS idx_daily_delivery_status_user_date ON daily_delivery_status(user_id, delivery_date);
+CREATE INDEX IF NOT EXISTS idx_pending_deliveries_user_date ON pending_deliveries(user_id, delivery_date);
+CREATE INDEX IF NOT EXISTS idx_pending_deliveries_delivered ON pending_deliveries(delivered);
 
 -- Insert default user for prototype
 INSERT OR IGNORE INTO users (id, created_at, updated_at) VALUES ('default', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

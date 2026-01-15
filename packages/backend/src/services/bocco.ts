@@ -1,4 +1,4 @@
-import type { User, Feed, FeedSettings, CategorySettings, CurationResult } from '../types';
+import type { User, Feed, FeedSettings, CategorySettings, CurationResult, PendingDelivery } from '../types';
 import { FeedlySyncService } from './feedly';
 import { CurationEngine } from './curation';
 
@@ -267,5 +267,216 @@ export class BoccoDeliveryService {
     await this.markDeliveredToday(userId);
 
     return results;
+  }
+
+  /**
+   * Pre-generate delivery content and store it for later instant delivery
+   * This should be called by a scheduled job before the delivery window starts
+   */
+  async preGenerateDelivery(userId: string): Promise<number> {
+    const today = new Date().toISOString().split('T')[0];
+    const now = new Date().toISOString();
+
+    // Check if already pre-generated today
+    const existing = await this.db
+      .prepare('SELECT COUNT(*) as count FROM pending_deliveries WHERE user_id = ? AND delivery_date = ?')
+      .bind(userId, today)
+      .first<{ count: number }>();
+
+    if (existing && existing.count > 0) {
+      console.log('Already pre-generated for today, skipping...');
+      return 0;
+    }
+
+    // Get user settings
+    const user = await this.db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    if (!user.feedly_access_token) {
+      throw new Error('Feedly not configured');
+    }
+
+    // Get feeds with settings
+    const feedsResult = await this.db
+      .prepare(
+        `SELECT f.*, fs.priority, fs.always_deliver, fs.enabled
+         FROM feeds f
+         LEFT JOIN feed_settings fs ON f.id = fs.feed_id
+         WHERE f.user_id = ? AND (fs.enabled IS NULL OR fs.enabled = 1)`
+      )
+      .bind(userId)
+      .all<Feed & Partial<FeedSettings>>();
+
+    const feeds = feedsResult.results;
+
+    // Get category settings
+    const categorySettingsResult = await this.db
+      .prepare('SELECT * FROM category_settings WHERE user_id = ?')
+      .bind(userId)
+      .all<CategorySettings>();
+
+    const categorySettings = new Map(categorySettingsResult.results.map((cs) => [cs.category, cs]));
+
+    // Get always deliver feed IDs
+    const alwaysDeliverFeedIds = new Set(
+      feeds.filter((f) => f.always_deliver === 1).map((f) => f.id)
+    );
+
+    // Fetch entries from Feedly
+    const entries = await this.feedlyService.fetchEntries(userId, 100);
+
+    if (entries.length === 0) {
+      // Store a "no news" pending delivery
+      await this.db
+        .prepare(
+          `INSERT INTO pending_deliveries (user_id, delivery_date, category, article_count, message_text, generated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(userId, today, '__greeting__', 0, 'おはようございます！今日は新しいニュースがありませんでした。', now)
+        .run();
+      return 1;
+    }
+
+    // Score articles
+    const scoredEntries = await this.curationEngine.scoreArticles(
+      entries,
+      feeds,
+      alwaysDeliverFeedIds
+    );
+
+    // Select top articles per category
+    const selectedByCategory = this.curationEngine.selectTopArticles(
+      scoredEntries,
+      categorySettings
+    );
+
+    let count = 0;
+
+    // Store greeting message
+    await this.db
+      .prepare(
+        `INSERT INTO pending_deliveries (user_id, delivery_date, category, article_count, message_text, generated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .bind(userId, today, '__greeting__', 0, 'おはようございます！今日のニュースをお届けします。', now)
+      .run();
+    count++;
+
+    // Generate and store summary for each category
+    for (const [category, articles] of selectedByCategory) {
+      if (articles.length === 0) continue;
+
+      // Generate summary
+      const summary = await this.curationEngine.generateSummary(category, articles);
+
+      // Message is the summary only (no URLs)
+      const message = summary.length > 250 ? summary.slice(0, 247) + '...' : summary;
+
+      // Store pending delivery
+      await this.db
+        .prepare(
+          `INSERT INTO pending_deliveries (user_id, delivery_date, category, article_count, message_text, generated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(userId, today, category, articles.length, message, now)
+        .run();
+      count++;
+    }
+
+    console.log(`Pre-generated ${count} pending deliveries for ${today}`);
+    return count;
+  }
+
+  /**
+   * Get pending deliveries for today that haven't been sent yet
+   */
+  async getPendingDeliveries(userId: string): Promise<PendingDelivery[]> {
+    const today = new Date().toISOString().split('T')[0];
+
+    const result = await this.db
+      .prepare(
+        `SELECT * FROM pending_deliveries
+         WHERE user_id = ? AND delivery_date = ? AND delivered = 0
+         ORDER BY id ASC`
+      )
+      .bind(userId, today)
+      .all<PendingDelivery>();
+
+    return result.results;
+  }
+
+  /**
+   * Send pre-generated pending deliveries instantly (no OpenAI calls)
+   */
+  async sendPendingDeliveries(userId: string): Promise<number> {
+    const user = await this.db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    if (!user.bocco_access_token || !user.bocco_room_id) {
+      throw new Error('BOCCO emo not configured');
+    }
+
+    // Ensure we have a valid access token (refresh if needed)
+    const accessToken = await this.ensureValidAccessToken(user);
+
+    // Get pending deliveries
+    const pending = await this.getPendingDeliveries(userId);
+
+    if (pending.length === 0) {
+      console.log('No pending deliveries to send');
+      return 0;
+    }
+
+    const now = new Date().toISOString();
+    let sentCount = 0;
+
+    for (const delivery of pending) {
+      // Send message to BOCCO emo
+      await this.sendMessage(user.bocco_room_id, accessToken, delivery.message_text);
+
+      // Mark as delivered
+      await this.db
+        .prepare('UPDATE pending_deliveries SET delivered = 1, delivered_at = ? WHERE id = ?')
+        .bind(now, delivery.id)
+        .run();
+
+      // Log delivery (skip greeting messages)
+      if (delivery.category !== '__greeting__') {
+        await this.db
+          .prepare(
+            `INSERT INTO delivery_logs (user_id, delivered_at, category, article_count, message_text, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .bind(userId, now, delivery.category, delivery.article_count, delivery.message_text, now)
+          .run();
+      }
+
+      sentCount++;
+
+      // Small delay between messages
+      if (sentCount < pending.length) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+
+    // Mark as delivered today
+    await this.markDeliveredToday(userId);
+
+    console.log(`Sent ${sentCount} pending deliveries`);
+    return sentCount;
+  }
+
+  /**
+   * Check if there are pending deliveries ready to send
+   */
+  async hasPendingDeliveries(userId: string): Promise<boolean> {
+    const pending = await this.getPendingDeliveries(userId);
+    return pending.length > 0;
   }
 }

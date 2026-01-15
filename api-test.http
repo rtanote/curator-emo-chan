@@ -69,14 +69,21 @@ Content-Type: application/json
   }
 }
 
-### Trigger manual delivery
+### Trigger manual delivery (full, with OpenAI calls)
 POST {{baseUrl}}/api/delivery/trigger
 Content-Type: application/json
+
+### Pre-generate delivery content (call before delivery window)
+POST {{baseUrl}}/api/delivery/pre-generate
+Content-Type: application/json
+
+### Get pending deliveries for today
+GET {{baseUrl}}/api/delivery/pending
 
 ### Get delivery status
 GET {{baseUrl}}/api/delivery/status
 
-### Reset today's delivery (debug)
+### Reset today's delivery and pending (debug)
 POST {{baseUrl}}/api/delivery/reset-today
 
 ### Get delivery history
