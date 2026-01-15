@@ -6,6 +6,7 @@ import { categoriesRoutes } from './routes/categories';
 import { deliveryRoutes, webhookRoutes } from './routes/delivery';
 import { userRoutes } from './routes/user';
 import { shortUrlRoutes } from './routes/shortUrl';
+import { BoccoDeliveryService } from './services/bocco';
 
 export type Env = {
   DB: D1Database;
@@ -32,6 +33,32 @@ app.get('/', (c) => {
   return c.json({ status: 'ok', message: 'BOCCO News Curator API' });
 });
 
+app.get('/health', async (c) => {
+  try {
+    // Check DB connectivity
+    await c.env.DB.prepare('SELECT 1').first();
+    return c.json({
+      status: 'healthy',
+      timestamp: new Date().toISOString(),
+      services: {
+        database: 'ok',
+      },
+    });
+  } catch (error) {
+    return c.json(
+      {
+        status: 'unhealthy',
+        timestamp: new Date().toISOString(),
+        services: {
+          database: 'error',
+        },
+        error: error instanceof Error ? error.message : 'Unknown error',
+      },
+      500
+    );
+  }
+});
+
 // Routes
 app.route('/api/user', userRoutes);
 app.route('/api/feeds', feedsRoutes);
@@ -40,4 +67,48 @@ app.route('/api/delivery', deliveryRoutes);
 app.route('/api/webhook', webhookRoutes);
 app.route('/r', shortUrlRoutes);
 
-export default app;
+// Scheduled event handler for Cloudflare Workers Cron
+async function scheduled(
+  _event: ScheduledEvent,
+  env: Env,
+  _ctx: ExecutionContext
+): Promise<void> {
+  const deliveryService = new BoccoDeliveryService(env.DB, env.OPENAI_API_KEY);
+
+  // Get current hour in JST
+  const now = new Date();
+  const jstHour = (now.getUTCHours() + 9) % 24;
+
+  console.log(`Cron triggered at ${now.toISOString()} (JST hour: ${jstHour})`);
+
+  if (jstHour >= 5 && jstHour < 7) {
+    // Early morning: Pre-generate delivery content (05:55 JST)
+    console.log('Running pre-generation job...');
+    try {
+      const count = await deliveryService.preGenerateDelivery('default');
+      console.log(`Pre-generation complete: ${count} deliveries generated`);
+    } catch (error) {
+      console.error('Pre-generation failed:', error);
+    }
+  } else if (jstHour === 23) {
+    // Late night: Daily cleanup (23:59 JST)
+    console.log('Running daily cleanup job...');
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      // Clean up old pending deliveries (older than 7 days)
+      await env.DB.prepare(
+        `DELETE FROM pending_deliveries WHERE delivery_date < date(?, '-7 days')`
+      )
+        .bind(today)
+        .run();
+      console.log('Daily cleanup complete');
+    } catch (error) {
+      console.error('Daily cleanup failed:', error);
+    }
+  }
+}
+
+export default {
+  fetch: app.fetch,
+  scheduled,
+};

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../index';
 import type { User } from '../types';
+import { BoccoDeliveryService } from '../services/bocco';
 
 export const userRoutes = new Hono<{ Bindings: Env }>();
 
@@ -90,4 +91,31 @@ userRoutes.put('/settings', async (c) => {
     .run();
 
   return c.json({ success: true });
+});
+
+// GET /api/user/bocco/rooms - Get BOCCO rooms
+userRoutes.get('/bocco/rooms', async (c) => {
+  const userId = 'default';
+
+  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
+
+  if (!user) {
+    return c.json({ error: 'User not found' }, 404);
+  }
+
+  if (!user.bocco_access_token) {
+    return c.json({ error: 'BOCCO access token not configured' }, 400);
+  }
+
+  const boccoService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
+
+  try {
+    const rooms = await boccoService.getRooms(user.bocco_access_token);
+    return c.json({ rooms, currentRoomId: user.bocco_room_id });
+  } catch (error) {
+    return c.json(
+      { error: error instanceof Error ? error.message : 'Failed to fetch rooms' },
+      500
+    );
+  }
 });

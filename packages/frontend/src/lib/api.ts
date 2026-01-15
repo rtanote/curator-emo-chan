@@ -131,3 +131,58 @@ export async function triggerDelivery() {
     method: 'POST',
   });
 }
+
+// Delivery status
+export async function getDeliveryStatus() {
+  return fetchApi<{
+    date: string;
+    delivered: boolean;
+    deliveredAt: string | null;
+  }>('/delivery/status');
+}
+
+// Pending deliveries
+export interface PendingDelivery {
+  id: number;
+  user_id: string;
+  delivery_date: string;
+  category: string;
+  article_count: number;
+  message_text: string;
+  generated_at: string;
+  delivered: number;
+  delivered_at: string | null;
+}
+
+export async function getPendingDeliveries() {
+  return fetchApi<{
+    date: string;
+    pending: PendingDelivery[];
+    count: number;
+    undelivered: number;
+  }>('/delivery/pending');
+}
+
+// Pre-generate delivery content
+export async function preGenerateDelivery() {
+  return fetchApi<{ success: boolean; message: string }>('/delivery/pre-generate', {
+    method: 'POST',
+  });
+}
+
+// Reset today's delivery status
+export async function resetTodayDelivery() {
+  return fetchApi<{ success: boolean; message: string }>('/delivery/reset-today', {
+    method: 'POST',
+  });
+}
+
+// BOCCO rooms
+export interface BoccoRoom {
+  uuid: string;
+  name: string;
+}
+
+export async function getBoccoRooms() {
+  return fetchApi<{ rooms: BoccoRoom[]; currentRoomId: string | null }>('/user/bocco/rooms');
+}

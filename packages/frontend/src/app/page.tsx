@@ -4,7 +4,18 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { getUserSettings, getFeeds, getCategories, getDeliveryHistory, triggerDelivery } from '@/lib/api';
+import {
+  getUserSettings,
+  getFeeds,
+  getCategories,
+  getDeliveryHistory,
+  triggerDelivery,
+  getDeliveryStatus,
+  getPendingDeliveries,
+  preGenerateDelivery,
+  resetTodayDelivery,
+  type PendingDelivery,
+} from '@/lib/api';
 import { useToast } from '@/components/ui/use-toast';
 import {
   Rss,
@@ -15,12 +26,17 @@ import {
   CheckCircle,
   XCircle,
   Loader2,
+  RefreshCw,
+  Clock,
+  RotateCcw,
 } from 'lucide-react';
 
 export default function Dashboard() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [preGenerating, setPreGenerating] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [stats, setStats] = useState({
     feedlyConnected: false,
     boccoConfigured: false,
@@ -28,32 +44,43 @@ export default function Dashboard() {
     categoryCount: 0,
     recentDeliveries: 0,
   });
+  const [deliveryStatus, setDeliveryStatus] = useState<{
+    date: string;
+    delivered: boolean;
+    deliveredAt: string | null;
+  } | null>(null);
+  const [pendingDeliveries, setPendingDeliveries] = useState<PendingDelivery[]>([]);
 
-  useEffect(() => {
-    async function loadStats() {
-      try {
-        const [settings, feedsData, categoriesData, historyData] = await Promise.all([
+  const loadData = async () => {
+    try {
+      const [settings, feedsData, categoriesData, historyData, statusData, pendingData] =
+        await Promise.all([
           getUserSettings().catch(() => null),
           getFeeds().catch(() => ({ feeds: [] })),
           getCategories().catch(() => ({ categories: [] })),
           getDeliveryHistory(5).catch(() => ({ logs: [] })),
+          getDeliveryStatus().catch(() => null),
+          getPendingDeliveries().catch(() => ({ pending: [] })),
         ]);
 
-        setStats({
-          feedlyConnected: settings?.feedlyConnected ?? false,
-          boccoConfigured: settings?.boccoConfigured ?? false,
-          feedCount: feedsData.feeds.length,
-          categoryCount: categoriesData.categories.length,
-          recentDeliveries: historyData.logs.length,
-        });
-      } catch (error) {
-        console.error('Failed to load stats:', error);
-      } finally {
-        setLoading(false);
-      }
+      setStats({
+        feedlyConnected: settings?.feedlyConnected ?? false,
+        boccoConfigured: settings?.boccoConfigured ?? false,
+        feedCount: feedsData.feeds.length,
+        categoryCount: categoriesData.categories.length,
+        recentDeliveries: historyData.logs.length,
+      });
+      setDeliveryStatus(statusData);
+      setPendingDeliveries(pendingData.pending);
+    } catch (error) {
+      console.error('Failed to load stats:', error);
+    } finally {
+      setLoading(false);
     }
+  };
 
-    loadStats();
+  useEffect(() => {
+    loadData();
   }, []);
 
   const handleTriggerDelivery = async () => {
@@ -61,9 +88,11 @@ export default function Dashboard() {
     try {
       await triggerDelivery();
       toast({
-        title: '配信完了',
-        description: 'ニュースをBOCCO emoに配信しました。',
+        title: '配信開始',
+        description: 'ニュースの配信を開始しました。',
       });
+      // Reload data after a short delay
+      setTimeout(loadData, 3000);
     } catch (error) {
       toast({
         title: 'エラー',
@@ -72,6 +101,47 @@ export default function Dashboard() {
       });
     } finally {
       setTriggering(false);
+    }
+  };
+
+  const handlePreGenerate = async () => {
+    setPreGenerating(true);
+    try {
+      await preGenerateDelivery();
+      toast({
+        title: '事前生成開始',
+        description: '配信コンテンツの事前生成を開始しました。',
+      });
+      // Reload data after a short delay
+      setTimeout(loadData, 5000);
+    } catch (error) {
+      toast({
+        title: 'エラー',
+        description: error instanceof Error ? error.message : '事前生成に失敗しました。',
+        variant: 'destructive',
+      });
+    } finally {
+      setPreGenerating(false);
+    }
+  };
+
+  const handleResetToday = async () => {
+    setResetting(true);
+    try {
+      await resetTodayDelivery();
+      toast({
+        title: 'リセット完了',
+        description: '本日の配信状態をリセットしました。',
+      });
+      await loadData();
+    } catch (error) {
+      toast({
+        title: 'エラー',
+        description: error instanceof Error ? error.message : 'リセットに失敗しました。',
+        variant: 'destructive',
+      });
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -145,38 +215,137 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* Manual Delivery */}
+      {/* Today's Delivery Status */}
       <Card className="mb-8">
         <CardHeader>
-          <CardTitle>手動配信</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="h-5 w-5" />
+            本日の配信状態
+          </CardTitle>
           <CardDescription>
-            今すぐBOCCO emoにニュースを配信します
+            {deliveryStatus?.date ?? new Date().toISOString().split('T')[0]}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button
-            onClick={handleTriggerDelivery}
-            disabled={triggering || !stats.feedlyConnected || !stats.boccoConfigured}
-          >
-            {triggering ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                配信中...
-              </>
-            ) : (
-              <>
-                <Play className="mr-2 h-4 w-4" />
-                ニュースを配信
-              </>
-            )}
-          </Button>
+          <div className="flex items-center gap-4 mb-4">
+            <div className="flex items-center gap-2">
+              {deliveryStatus?.delivered ? (
+                <>
+                  <CheckCircle className="h-5 w-5 text-green-500" />
+                  <span className="font-medium">配信済み</span>
+                  {deliveryStatus.deliveredAt && (
+                    <span className="text-sm text-muted-foreground">
+                      ({new Date(deliveryStatus.deliveredAt).toLocaleTimeString('ja-JP')})
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <XCircle className="h-5 w-5 text-yellow-500" />
+                  <span className="font-medium">未配信</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={handleTriggerDelivery}
+              disabled={triggering || !stats.feedlyConnected || !stats.boccoConfigured}
+            >
+              {triggering ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  配信中...
+                </>
+              ) : (
+                <>
+                  <Play className="mr-2 h-4 w-4" />
+                  今すぐ配信
+                </>
+              )}
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={handlePreGenerate}
+              disabled={preGenerating || !stats.feedlyConnected}
+            >
+              {preGenerating ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  生成中...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  事前生成
+                </>
+              )}
+            </Button>
+
+            <Button variant="outline" onClick={handleResetToday} disabled={resetting}>
+              {resetting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  リセット中...
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  リセット
+                </>
+              )}
+            </Button>
+          </div>
+
           {(!stats.feedlyConnected || !stats.boccoConfigured) && (
-            <p className="text-sm text-muted-foreground mt-2">
+            <p className="text-sm text-muted-foreground mt-4">
               配信するには、FeedlyとBOCCO emoの設定を完了してください。
             </p>
           )}
         </CardContent>
       </Card>
+
+      {/* Pending Deliveries Preview */}
+      {pendingDeliveries.length > 0 && (
+        <Card className="mb-8">
+          <CardHeader>
+            <CardTitle>事前生成済みコンテンツ</CardTitle>
+            <CardDescription>
+              レーダーセンサーで検知時に配信される内容（{pendingDeliveries.filter((p) => p.delivered === 0).length}件未配信）
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {pendingDeliveries.map((delivery) => (
+                <div
+                  key={delivery.id}
+                  className={`p-3 rounded-lg border ${
+                    delivery.delivered ? 'bg-muted/50 opacity-60' : 'bg-background'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-sm font-medium">
+                      {delivery.category === '__greeting__' ? '挨拶' : delivery.category}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {delivery.delivered ? (
+                        <span className="text-green-600">配信済み</span>
+                      ) : (
+                        <span className="text-yellow-600">待機中</span>
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-sm text-muted-foreground line-clamp-2">
+                    {delivery.message_text}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Navigation Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

@@ -7,13 +7,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
-import { getUserSettings, updateUserSettings } from '@/lib/api';
-import { ArrowLeft, Loader2, CheckCircle, XCircle, ExternalLink } from 'lucide-react';
+import { getUserSettings, updateUserSettings, getBoccoRooms, type BoccoRoom } from '@/lib/api';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { ArrowLeft, Loader2, CheckCircle, XCircle, ExternalLink, RefreshCw } from 'lucide-react';
 
 export default function SettingsPage() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadingRooms, setLoadingRooms] = useState(false);
+  const [boccoRooms, setBoccoRooms] = useState<BoccoRoom[]>([]);
   const [settings, setSettings] = useState({
     feedlyConnected: false,
     feedlyUserId: '',
@@ -43,6 +52,19 @@ export default function SettingsPage() {
           deliveryStartHour: data.deliveryStartHour,
           deliveryEndHour: data.deliveryEndHour,
         });
+
+        // Try to load BOCCO rooms if connected
+        if (data.boccoConfigured) {
+          try {
+            const roomsData = await getBoccoRooms();
+            setBoccoRooms(roomsData.rooms);
+            if (roomsData.currentRoomId) {
+              setSettings((prev) => ({ ...prev, boccoRoomId: roomsData.currentRoomId! }));
+            }
+          } catch {
+            // Ignore room loading errors
+          }
+        }
       } catch (error) {
         console.log('Settings not found, using defaults');
       } finally {
@@ -76,6 +98,8 @@ export default function SettingsPage() {
       }
       if (settings.boccoAccessToken) {
         setSettings((prev) => ({ ...prev, boccoConnected: true }));
+        // Reload rooms after saving new BOCCO token
+        handleLoadRooms();
       }
     } catch (error) {
       toast({
@@ -85,6 +109,29 @@ export default function SettingsPage() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleLoadRooms = async () => {
+    setLoadingRooms(true);
+    try {
+      const roomsData = await getBoccoRooms();
+      setBoccoRooms(roomsData.rooms);
+      if (roomsData.currentRoomId) {
+        setSettings((prev) => ({ ...prev, boccoRoomId: roomsData.currentRoomId! }));
+      }
+      toast({
+        title: 'ルーム取得完了',
+        description: `${roomsData.rooms.length}件のルームが見つかりました。`,
+      });
+    } catch (error) {
+      toast({
+        title: 'エラー',
+        description: error instanceof Error ? error.message : 'ルームの取得に失敗しました。',
+        variant: 'destructive',
+      });
+    } finally {
+      setLoadingRooms(false);
     }
   };
 
@@ -226,15 +273,51 @@ export default function SettingsPage() {
               </p>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bocco-room-id">ルームID (UUID)</Label>
-              <Input
-                id="bocco-room-id"
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                value={settings.boccoRoomId}
-                onChange={(e) => setSettings({ ...settings, boccoRoomId: e.target.value })}
-              />
+              <Label htmlFor="bocco-room-id">ルーム選択</Label>
+              <div className="flex gap-2">
+                {boccoRooms.length > 0 ? (
+                  <Select
+                    value={settings.boccoRoomId}
+                    onValueChange={(value) => setSettings({ ...settings, boccoRoomId: value })}
+                  >
+                    <SelectTrigger className="flex-1">
+                      <SelectValue placeholder="ルームを選択" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {boccoRooms.map((room) => (
+                        <SelectItem key={room.uuid} value={room.uuid}>
+                          {room.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id="bocco-room-id"
+                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    value={settings.boccoRoomId}
+                    onChange={(e) => setSettings({ ...settings, boccoRoomId: e.target.value })}
+                    className="flex-1"
+                  />
+                )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={handleLoadRooms}
+                  disabled={loadingRooms || !settings.boccoConnected}
+                  title="ルーム一覧を取得"
+                >
+                  {loadingRooms ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
               <p className="text-xs text-muted-foreground">
-                GET /v1/rooms で取得できるroom UUID
+                {settings.boccoConnected
+                  ? 'ボタンをクリックしてルーム一覧を取得'
+                  : 'アクセストークンを設定後、保存してからルームを取得できます'}
               </p>
             </div>
           </CardContent>
