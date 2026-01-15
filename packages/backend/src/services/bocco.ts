@@ -111,6 +111,45 @@ export class BoccoDeliveryService {
       .run();
   }
 
+  /**
+   * Ensure access token is valid, refresh if expired
+   */
+  private async ensureValidAccessToken(user: User): Promise<string> {
+    if (!user.bocco_refresh_token) {
+      return user.bocco_access_token!;
+    }
+
+    // Try to use current access token first by making a test request
+    try {
+      await fetch(`${BOCCO_API_BASE}/v1/rooms`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${user.bocco_access_token}`,
+        },
+      }).then((res) => {
+        if (!res.ok) throw new Error('Token expired');
+      });
+      return user.bocco_access_token!;
+    } catch {
+      // Token expired, refresh it
+      console.log('Access token expired, refreshing...');
+    }
+
+    // Refresh the token
+    const { accessToken, refreshToken } = await this.refreshAccessToken(user.bocco_refresh_token);
+
+    // Update tokens in database
+    await this.db
+      .prepare(
+        `UPDATE users SET bocco_access_token = ?, bocco_refresh_token = ?, updated_at = ? WHERE id = ?`
+      )
+      .bind(accessToken, refreshToken, new Date().toISOString(), user.id)
+      .run();
+
+    console.log('Access token refreshed successfully');
+    return accessToken;
+  }
+
   async executeDelivery(userId: string): Promise<CurationResult[]> {
     // Get user settings
     const user = await this.db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
@@ -123,7 +162,8 @@ export class BoccoDeliveryService {
       throw new Error('BOCCO emo not configured');
     }
 
-    let accessToken = user.bocco_access_token;
+    // Ensure we have a valid access token (refresh if needed)
+    const accessToken = await this.ensureValidAccessToken(user);
 
     // Get feeds with settings
     const feedsResult = await this.db
