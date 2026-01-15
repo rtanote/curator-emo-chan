@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import type { Env } from '../index';
 import { BoccoDeliveryService } from '../services/bocco';
-import type { DeliveryLog, User } from '../types';
+import type { DeliveryLog, User, BoccoWebhookPayload } from '../types';
 
 export const deliveryRoutes = new Hono<{ Bindings: Env }>();
+export const webhookRoutes = new Hono<{ Bindings: Env }>();
 
 // POST /api/delivery/trigger - Manual delivery trigger (async)
 deliveryRoutes.post('/trigger', async (c) => {
@@ -41,38 +42,74 @@ deliveryRoutes.get('/history', async (c) => {
   return c.json({ logs: logs.results });
 });
 
+// GET /api/delivery/status - Get today's delivery status
+deliveryRoutes.get('/status', async (c) => {
+  const userId = 'default';
+  const today = new Date().toISOString().split('T')[0];
+
+  const status = await c.env.DB.prepare(
+    'SELECT * FROM daily_delivery_status WHERE user_id = ? AND delivery_date = ?'
+  )
+    .bind(userId, today)
+    .first<{ delivered: number; delivered_at: string | null }>();
+
+  return c.json({
+    date: today,
+    delivered: status?.delivered === 1,
+    deliveredAt: status?.delivered_at ?? null,
+  });
+});
+
+// POST /api/delivery/reset-today - Reset today's delivery status (debug)
+deliveryRoutes.post('/reset-today', async (c) => {
+  const userId = 'default';
+  const today = new Date().toISOString().split('T')[0];
+
+  await c.env.DB.prepare(
+    'DELETE FROM daily_delivery_status WHERE user_id = ? AND delivery_date = ?'
+  )
+    .bind(userId, today)
+    .run();
+
+  return c.json({ success: true, message: `Reset delivery status for ${today}` });
+});
+
 // POST /api/webhook/bocco/radar - BOCCO radar webhook receiver
-deliveryRoutes.post('/webhook/bocco/radar', async (c) => {
-  // Validate webhook secret
+webhookRoutes.post('/bocco/radar', async (c) => {
+  // Validate webhook secret (sent by BOCCO when registering webhook)
   const webhookSecret = c.req.header('X-Bocco-Webhook-Secret');
+  console.log('Webhook secret received:', webhookSecret);
+  console.log('Webhook secret expected:', c.env.BOCCO_WEBHOOK_SECRET);
+  console.log('Match:', webhookSecret === c.env.BOCCO_WEBHOOK_SECRET);
   if (webhookSecret !== c.env.BOCCO_WEBHOOK_SECRET) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
-  const body = await c.req.json<{
-    room_id: string;
-    event_type: string;
-    timestamp: string;
-  }>();
+  const body = await c.req.json<BoccoWebhookPayload>();
 
-  if (body.event_type !== 'radar_detected') {
+  // Only handle radar.detected events
+  if (body.event !== 'radar.detected') {
     return c.json({ success: true, message: 'Event type ignored' });
   }
 
-  const userId = 'default';
-
-  // Check if user settings match this room
-  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-    .bind(userId)
+  // Find user by room UUID
+  const user = await c.env.DB.prepare('SELECT * FROM users WHERE bocco_room_id = ?')
+    .bind(body.uuid)
     .first<User>();
 
-  if (!user || user.bocco_room_id !== body.room_id) {
+  if (!user) {
     return c.json({ error: 'Room not configured' }, 400);
   }
 
-  // Check delivery time window
+  const userId = user.id;
+
+  // Check delivery time window (use JST timezone)
   const now = new Date();
-  const currentHour = now.getHours();
+  const jstOffset = 9 * 60; // JST is UTC+9
+  const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const jstMinutes = (utcMinutes + jstOffset) % (24 * 60);
+  const currentHour = Math.floor(jstMinutes / 60);
+
   if (currentHour < user.delivery_start_hour || currentHour >= user.delivery_end_hour) {
     return c.json({ success: true, message: 'Outside delivery window' });
   }
@@ -85,12 +122,12 @@ deliveryRoutes.post('/webhook/bocco/radar', async (c) => {
     return c.json({ success: true, message: 'Already delivered today' });
   }
 
-  // Execute delivery
-  try {
-    const result = await deliveryService.executeDelivery(userId);
-    return c.json({ success: true, result });
-  } catch (error) {
+  // Execute delivery in background
+  const deliveryPromise = deliveryService.executeDelivery(userId).catch((error) => {
     console.error('Radar-triggered delivery error:', error);
-    return c.json({ error: 'Failed to execute delivery' }, 500);
-  }
+  });
+
+  c.executionCtx.waitUntil(deliveryPromise);
+
+  return c.json({ success: true, message: 'Delivery triggered' });
 });

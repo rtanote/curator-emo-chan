@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { feedsRoutes } from './routes/feeds';
 import { categoriesRoutes } from './routes/categories';
-import { deliveryRoutes } from './routes/delivery';
+import { deliveryRoutes, webhookRoutes } from './routes/delivery';
 import { userRoutes } from './routes/user';
 import { shortUrlRoutes } from './routes/shortUrl';
 
@@ -37,6 +37,7 @@ app.route('/api/user', userRoutes);
 app.route('/api/feeds', feedsRoutes);
 app.route('/api/categories', categoriesRoutes);
 app.route('/api/delivery', deliveryRoutes);
+app.route('/api/webhook', webhookRoutes);
 app.route('/r', shortUrlRoutes);
 
 export default app;

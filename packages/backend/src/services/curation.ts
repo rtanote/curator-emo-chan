@@ -58,7 +58,7 @@ Only output the JSON array, nothing else.`;
           model: 'gpt-4o-mini',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.3,
-          max_tokens: 1000,
+          max_tokens: 1500,
         });
 
         const content = response.choices[0]?.message?.content ?? '[]';
@@ -70,7 +70,26 @@ Only output the JSON array, nothing else.`;
           jsonContent = jsonMatch[0];
         }
 
-        const scores: { id: string; score: number; reason: string }[] = JSON.parse(jsonContent);
+        // Try to parse JSON, with recovery for truncated responses
+        let scores: { id: string; score: number; reason: string }[] = [];
+        try {
+          scores = JSON.parse(jsonContent);
+        } catch (parseError) {
+          // Try to recover from truncated JSON by finding complete objects
+          console.warn('JSON parse failed, attempting recovery:', parseError);
+          const objectMatches = jsonContent.matchAll(
+            /\{\s*"id"\s*:\s*"[^"]*"\s*,\s*"score"\s*:\s*(\d+)\s*,\s*"reason"\s*:\s*"[^"]*"\s*\}/g
+          );
+          for (const match of objectMatches) {
+            try {
+              const obj = JSON.parse(match[0]);
+              scores.push(obj);
+            } catch {
+              // Skip malformed objects
+            }
+          }
+          console.log(`Recovered ${scores.length} scores from truncated response`);
+        }
 
         // Map scores by index since IDs may not match exactly
         scores.forEach((s, idx) => {

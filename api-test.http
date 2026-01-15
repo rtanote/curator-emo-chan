@@ -1,0 +1,92 @@
+### Variables
+@baseUrl = https://your-tunnel-url.trycloudflare.com
+@boccoApiBase = https://platform-api.bocco.me
+@boccoAccessToken = YOUR_BOCCO_ACCESS_TOKEN
+@webhookSecret = YOUR_WEBHOOK_SECRET
+@roomUuid = YOUR_ROOM_UUID
+
+### ========================================
+### BOCCO Platform API - Webhook Registration
+### ========================================
+
+GET {{boccoApiBase}}/v1/rooms
+Authorization: Bearer {{boccoAccessToken}}
+Content-Type: application/json
+
+
+### Register Webhook for radar.detected event
+POST {{boccoApiBase}}/v1/webhook
+Authorization: Bearer {{boccoAccessToken}}
+Content-Type: application/json
+
+{
+  "description": "Radar Detected Webhook",
+  "url": "{{baseUrl}}/api/webhook/bocco/radar"
+}
+
+### Append  Webhook radar.detected event
+PUT {{boccoApiBase}}/v1/webhook/events
+Authorization: Bearer {{boccoAccessToken}}
+Content-Type: application/json
+
+{
+  "events": [
+    "radar.detected"
+  ]
+}
+
+### List registered webhooks
+GET {{boccoApiBase}}/v1/webhook
+Authorization: Bearer {{boccoAccessToken}}
+
+### Delete webhook (replace WEBHOOK_ID)
+# DELETE {{boccoApiBase}}/v1/webhook/WEBHOOK_ID
+# Authorization: Bearer {{boccoAccessToken}}
+
+### ========================================
+### Local API Tests
+### ========================================
+
+### Test webhook endpoint (simulated radar event)
+POST {{baseUrl}}/api/webhook/bocco/radar
+X-Bocco-Webhook-Secret: {{webhookSecret}}
+Content-Type: application/json
+
+{
+  "request_id": "test-123",
+  "uuid": "{{roomUuid}}",
+  "serial_number": "TEST123",
+  "nickname": "test-emo",
+  "timestamp": 1705312800,
+  "event": "radar.detected",
+  "data": {
+    "radar": {
+      "begin": false,
+      "end": false,
+      "near_begin": false,
+      "near_end": true
+    }
+  }
+}
+
+### Trigger manual delivery
+POST {{baseUrl}}/api/delivery/trigger
+Content-Type: application/json
+
+### Get delivery status
+GET {{baseUrl}}/api/delivery/status
+
+### Reset today's delivery (debug)
+POST {{baseUrl}}/api/delivery/reset-today
+
+### Get delivery history
+GET {{baseUrl}}/api/delivery/history?limit=10
+
+### Get user settings
+GET {{baseUrl}}/api/user/settings
+
+### Get categories
+GET {{baseUrl}}/api/categories
+
+### Get feeds
+GET {{baseUrl}}/api/feeds

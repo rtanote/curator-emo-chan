@@ -118,8 +118,21 @@ export interface BoccoMessage {
   urls?: string[];
 }
 
-export interface RadarEvent {
-  room_id: string;
-  timestamp: string;
-  event_type: string;
+// BOCCO Platform API Webhook payload
+// https://platform-api.bocco.me/dashboard/api-docs
+export interface BoccoWebhookPayload {
+  request_id: string;
+  uuid: string; // Room UUID
+  serial_number: string;
+  nickname: string;
+  timestamp: number;
+  event: string;
+  data: {
+    radar?: {
+      begin: boolean;
+      end: boolean;
+      near_begin: boolean;
+      near_end: boolean;
+    };
+  };
 }

@@ -46,3 +46,7 @@ coverage/
 
 # Misc
 *.tsbuildinfo
+nul
+
+# Local files with secrets
+*.local.http
