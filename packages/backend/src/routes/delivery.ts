@@ -151,11 +151,8 @@ deliveryRoutes.get('/pending', async (c) => {
 
 // POST /api/webhook/bocco/radar - BOCCO radar webhook receiver
 webhookRoutes.post('/bocco/radar', async (c) => {
-  // Validate webhook secret (sent by BOCCO when registering webhook)
-  const webhookSecret = c.req.header('X-Bocco-Webhook-Secret');
-  console.log('Webhook secret received:', webhookSecret);
-  console.log('Webhook secret expected:', c.env.BOCCO_WEBHOOK_SECRET);
-  console.log('Match:', webhookSecret === c.env.BOCCO_WEBHOOK_SECRET);
+  // Validate webhook secret (sent by BOCCO Platform API)
+  const webhookSecret = c.req.header('X-Platform-API-Secret');
   if (webhookSecret !== c.env.BOCCO_WEBHOOK_SECRET) {
     return c.json({ error: 'Unauthorized' }, 401);
   }

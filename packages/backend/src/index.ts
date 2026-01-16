@@ -33,8 +33,13 @@ app.use(
   })
 );
 
-// API Key authentication middleware for /api/* routes
+// API Key authentication middleware for /api/* routes (except webhooks)
 app.use('/api/*', async (c, next) => {
+  // Skip API Key authentication for webhook endpoints (they use their own secret)
+  if (c.req.path.startsWith('/api/webhook/')) {
+    return next();
+  }
+
   const apiKey = c.req.header('X-API-Key');
   const expectedKey = c.env.API_KEY;
 
