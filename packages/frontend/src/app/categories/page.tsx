@@ -110,7 +110,7 @@ export default function CategoriesPage() {
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">有効:</span>
                     <Switch
-                      checked={category.enabled !== 0}
+                      checked={category.enabled === 1}
                       onCheckedChange={(checked) =>
                         handleUpdateCategory(category.category, { enabled: checked })
                       }

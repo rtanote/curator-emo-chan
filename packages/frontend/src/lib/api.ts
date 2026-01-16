@@ -1,4 +1,11 @@
-const API_BASE = '/api';
+// In production, call backend directly so browser sends Cloudflare Access cookies
+// In development, use relative path (proxied via Next.js rewrites)
+const API_BASE = typeof window !== 'undefined' && window.location.hostname.includes('workers.dev')
+  ? 'https://bocco-news-curator.rtagaya.workers.dev/api'
+  : '/api';
+
+// API Key for authentication (injected at build time)
+const API_KEY = process.env.NEXT_PUBLIC_API_KEY || '';
 
 export async function fetchApi<T>(
   endpoint: string,
@@ -6,8 +13,10 @@ export async function fetchApi<T>(
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
+    credentials: 'include', // Important: send cookies for cross-origin requests
     headers: {
       'Content-Type': 'application/json',
+      'X-API-Key': API_KEY,
       ...options?.headers,
     },
   });
@@ -127,7 +136,7 @@ export async function getDeliveryHistory(limit = 20, offset = 0) {
 }
 
 export async function triggerDelivery() {
-  return fetchApi<{ success: boolean; result: unknown }>('/delivery/trigger', {
+  return fetchApi<{ success: boolean; message: string; results?: unknown }>('/delivery/trigger?sync=true', {
     method: 'POST',
   });
 }
@@ -165,7 +174,7 @@ export async function getPendingDeliveries() {
 
 // Pre-generate delivery content
 export async function preGenerateDelivery() {
-  return fetchApi<{ success: boolean; message: string }>('/delivery/pre-generate', {
+  return fetchApi<{ success: boolean; message: string; count?: number }>('/delivery/pre-generate?sync=true', {
     method: 'POST',
   });
 }

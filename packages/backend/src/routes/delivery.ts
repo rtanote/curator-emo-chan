@@ -9,8 +9,24 @@ export const webhookRoutes = new Hono<{ Bindings: Env }>();
 // POST /api/delivery/trigger - Manual delivery trigger (async)
 deliveryRoutes.post('/trigger', async (c) => {
   const userId = 'default';
+  const sync = c.req.query('sync') === 'true';
 
   const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
+
+  if (sync) {
+    // Synchronous execution for debugging
+    try {
+      const results = await deliveryService.executeDelivery(userId);
+      return c.json({ success: true, message: '配信完了', results });
+    } catch (error) {
+      console.error('Delivery error:', error);
+      return c.json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : undefined
+      }, 500);
+    }
+  }
 
   // Execute delivery in background using waitUntil
   const deliveryPromise = deliveryService.executeDelivery(userId).catch((error) => {
@@ -84,8 +100,23 @@ deliveryRoutes.post('/reset-today', async (c) => {
 // POST /api/delivery/pre-generate - Pre-generate delivery content (called by scheduled job)
 deliveryRoutes.post('/pre-generate', async (c) => {
   const userId = 'default';
+  const sync = c.req.query('sync') === 'true';
 
   const deliveryService = new BoccoDeliveryService(c.env.DB, c.env.OPENAI_API_KEY);
+
+  if (sync) {
+    // Synchronous execution for debugging
+    try {
+      const count = await deliveryService.preGenerateDelivery(userId);
+      return c.json({ success: true, message: `事前生成完了: ${count}件`, count });
+    } catch (error) {
+      console.error('Pre-generation error:', error);
+      return c.json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      }, 500);
+    }
+  }
 
   // Execute pre-generation in background
   const preGenPromise = deliveryService.preGenerateDelivery(userId).catch((error) => {

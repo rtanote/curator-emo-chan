@@ -151,6 +151,15 @@ export class BoccoDeliveryService {
   }
 
   async executeDelivery(userId: string): Promise<CurationResult[]> {
+    // Check if there are pending deliveries first
+    const hasPending = await this.hasPendingDeliveries(userId);
+    if (hasPending) {
+      console.log('Found pending deliveries, sending them instead of generating new content');
+      await this.sendPendingDeliveries(userId);
+      // Return empty array since we used pre-generated content
+      return [];
+    }
+
     // Get user settings
     const user = await this.db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>();
 

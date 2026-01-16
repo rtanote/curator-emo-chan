@@ -14,6 +14,7 @@ export type Env = {
   BOCCO_WEBHOOK_SECRET: string;
   APP_BASE_URL: string;
   SHORT_URL_DOMAIN: string;
+  API_KEY: string;
 };
 
 const app = new Hono<{ Bindings: Env }>();
@@ -23,10 +24,31 @@ app.use('*', logger());
 app.use(
   '*',
   cors({
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      'https://bocco-news-frontend.rtagaya.workers.dev',
+    ],
     credentials: true,
   })
 );
+
+// API Key authentication middleware for /api/* routes
+app.use('/api/*', async (c, next) => {
+  const apiKey = c.req.header('X-API-Key');
+  const expectedKey = c.env.API_KEY;
+
+  if (!expectedKey) {
+    console.error('API_KEY environment variable is not set');
+    return c.json({ error: 'Server configuration error' }, 500);
+  }
+
+  if (!apiKey || apiKey !== expectedKey) {
+    return c.json({ error: 'Unauthorized: Invalid or missing API key' }, 401);
+  }
+
+  await next();
+});
 
 // Health check
 app.get('/', (c) => {
