@@ -107,13 +107,13 @@ export default function Dashboard() {
   const handlePreGenerate = async () => {
     setPreGenerating(true);
     try {
-      await preGenerateDelivery();
+      const result = await preGenerateDelivery();
       toast({
-        title: '事前生成開始',
-        description: '配信コンテンツの事前生成を開始しました。',
+        title: '事前生成完了',
+        description: `${result.count ?? 0}件のコンテンツを生成しました。`,
       });
-      // Reload data after a short delay
-      setTimeout(loadData, 5000);
+      // Reload data immediately after completion
+      await loadData();
     } catch (error) {
       toast({
         title: 'エラー',
