@@ -4,6 +4,16 @@ import { CurationEngine } from './curation';
 
 const BOCCO_API_BASE = 'https://platform-api.bocco.me';
 
+/**
+ * Get current date string in JST (YYYY-MM-DD format)
+ */
+function getJSTDateString(): string {
+  const now = new Date();
+  const jstOffset = 9 * 60 * 60 * 1000; // JST is UTC+9
+  const jstDate = new Date(now.getTime() + jstOffset);
+  return jstDate.toISOString().split('T')[0];
+}
+
 export class BoccoDeliveryService {
   private feedlyService: FeedlySyncService;
   private curationEngine: CurationEngine;
@@ -85,7 +95,7 @@ export class BoccoDeliveryService {
   }
 
   async isDeliveredToday(userId: string): Promise<boolean> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getJSTDateString();
 
     const status = await this.db
       .prepare('SELECT delivered FROM daily_delivery_status WHERE user_id = ? AND delivery_date = ?')
@@ -96,7 +106,7 @@ export class BoccoDeliveryService {
   }
 
   async markDeliveredToday(userId: string): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getJSTDateString();
     const now = new Date().toISOString();
 
     await this.db
@@ -283,7 +293,7 @@ export class BoccoDeliveryService {
    * This should be called by a scheduled job before the delivery window starts
    */
   async preGenerateDelivery(userId: string): Promise<number> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getJSTDateString();
     const now = new Date().toISOString();
 
     // Check if already pre-generated today
@@ -335,7 +345,17 @@ export class BoccoDeliveryService {
     );
 
     // Fetch entries from Feedly
-    const entries = await this.feedlyService.fetchEntries(userId, 100);
+    const allEntries = await this.feedlyService.fetchEntries(userId, 100);
+
+    // Filter out already delivered articles
+    const deliveredArticles = await this.db
+      .prepare('SELECT article_id FROM delivered_articles WHERE user_id = ?')
+      .bind(userId)
+      .all<{ article_id: string }>();
+    const deliveredIds = new Set(deliveredArticles.results.map((a) => a.article_id));
+
+    const entries = allEntries.filter((e) => !deliveredIds.has(e.id));
+    console.log(`Filtered ${allEntries.length - entries.length} already delivered articles`);
 
     if (entries.length === 0) {
       // Store a "no news" pending delivery
@@ -384,13 +404,20 @@ export class BoccoDeliveryService {
       // Message is the summary only (no URLs)
       const message = summary.length > 250 ? summary.slice(0, 247) + '...' : summary;
 
-      // Store pending delivery
+      // Collect article IDs for later tracking
+      const articleIds = JSON.stringify(articles.map((a) => ({
+        id: a.id,
+        fingerprint: a.fingerprint,
+        title: a.title,
+      })));
+
+      // Store pending delivery with article IDs
       await this.db
         .prepare(
-          `INSERT INTO pending_deliveries (user_id, delivery_date, category, article_count, message_text, generated_at)
-           VALUES (?, ?, ?, ?, ?, ?)`
+          `INSERT INTO pending_deliveries (user_id, delivery_date, category, article_count, message_text, article_ids, generated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
-        .bind(userId, today, category, articles.length, message, now)
+        .bind(userId, today, category, articles.length, message, articleIds, now)
         .run();
       count++;
     }
@@ -403,7 +430,7 @@ export class BoccoDeliveryService {
    * Get pending deliveries for today that haven't been sent yet
    */
   async getPendingDeliveries(userId: string): Promise<PendingDelivery[]> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getJSTDateString();
 
     const result = await this.db
       .prepare(
@@ -444,6 +471,8 @@ export class BoccoDeliveryService {
 
     const now = new Date().toISOString();
     let sentCount = 0;
+    const allArticleIds: string[] = [];
+    const allArticleInfo: Array<{ id: string; fingerprint?: string; title: string }> = [];
 
     for (const delivery of pending) {
       // Send message to BOCCO emo
@@ -464,6 +493,19 @@ export class BoccoDeliveryService {
           )
           .bind(userId, now, delivery.category, delivery.article_count, delivery.message_text, now)
           .run();
+
+        // Collect article IDs for tracking
+        if (delivery.article_ids) {
+          try {
+            const articles = JSON.parse(delivery.article_ids) as Array<{ id: string; fingerprint?: string; title: string }>;
+            for (const article of articles) {
+              allArticleIds.push(article.id);
+              allArticleInfo.push(article);
+            }
+          } catch (e) {
+            console.error('Failed to parse article_ids:', e);
+          }
+        }
       }
 
       sentCount++;
@@ -471,6 +513,27 @@ export class BoccoDeliveryService {
       // Small delay between messages
       if (sentCount < pending.length) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+
+    // Record delivered articles to prevent duplicates
+    for (const article of allArticleInfo) {
+      await this.db
+        .prepare(
+          `INSERT OR IGNORE INTO delivered_articles (user_id, article_id, fingerprint, title, delivered_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(userId, article.id, article.fingerprint ?? null, article.title, now)
+        .run();
+    }
+
+    // Mark articles as read in Feedly if enabled
+    if (user.mark_feedly_read && allArticleIds.length > 0) {
+      try {
+        await this.feedlyService.markAsRead(userId, allArticleIds);
+        console.log(`Marked ${allArticleIds.length} articles as read in Feedly`);
+      } catch (e) {
+        console.error('Failed to mark articles as read in Feedly:', e);
       }
     }
 

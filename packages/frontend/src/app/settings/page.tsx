@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ArrowLeft, Loader2, CheckCircle, XCircle, ExternalLink, RefreshCw } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
 
 export default function SettingsPage() {
   const { toast } = useToast();
@@ -34,6 +35,7 @@ export default function SettingsPage() {
     boccoRoomId: '',
     deliveryStartHour: 6,
     deliveryEndHour: 9,
+    markFeedlyRead: false,
   });
 
   useEffect(() => {
@@ -51,6 +53,7 @@ export default function SettingsPage() {
           boccoRoomId: '',
           deliveryStartHour: data.deliveryStartHour,
           deliveryEndHour: data.deliveryEndHour,
+          markFeedlyRead: data.markFeedlyRead ?? false,
         });
 
         // Try to load BOCCO rooms if connected
@@ -87,6 +90,7 @@ export default function SettingsPage() {
         bocco_room_id: settings.boccoRoomId || undefined,
         delivery_start_hour: settings.deliveryStartHour,
         delivery_end_hour: settings.deliveryEndHour,
+        mark_feedly_read: settings.markFeedlyRead,
       });
       toast({
         title: '保存完了',
@@ -364,6 +368,34 @@ export default function SettingsPage() {
             <p className="text-sm text-muted-foreground mt-2">
               {settings.deliveryStartHour}:00 〜 {settings.deliveryEndHour}:00
               の間にレーダーが検知すると配信されます
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Feedly Read Settings */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Feedly既読設定</CardTitle>
+            <CardDescription>配信した記事のFeedly上での扱いを設定します</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="mark-feedly-read">配信した記事を既読にする</Label>
+                <p className="text-sm text-muted-foreground">
+                  有効にすると、配信した記事がFeedlyで既読になります
+                </p>
+              </div>
+              <Switch
+                id="mark-feedly-read"
+                checked={settings.markFeedlyRead}
+                onCheckedChange={(checked) =>
+                  setSettings({ ...settings, markFeedlyRead: checked })
+                }
+              />
+            </div>
+            <p className="text-xs text-muted-foreground mt-4">
+              無効の場合でも、同じ記事が2回配信されることはありません（内部で配信済み記事を追跡しています）
             </p>
           </CardContent>
         </Card>

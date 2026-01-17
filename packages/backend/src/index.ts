@@ -8,6 +8,16 @@ import { userRoutes } from './routes/user';
 import { shortUrlRoutes } from './routes/shortUrl';
 import { BoccoDeliveryService } from './services/bocco';
 
+/**
+ * Get current date string in JST (YYYY-MM-DD format)
+ */
+function getJSTDateString(): string {
+  const now = new Date();
+  const jstOffset = 9 * 60 * 60 * 1000; // JST is UTC+9
+  const jstDate = new Date(now.getTime() + jstOffset);
+  return jstDate.toISOString().split('T')[0];
+}
+
 export type Env = {
   DB: D1Database;
   OPENAI_API_KEY: string;
@@ -121,7 +131,7 @@ async function scheduled(
     // Late night: Daily cleanup (23:59 JST)
     console.log('Running daily cleanup job...');
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getJSTDateString();
       // Clean up old pending deliveries (older than 7 days)
       await env.DB.prepare(
         `DELETE FROM pending_deliveries WHERE delivery_date < date(?, '-7 days')`

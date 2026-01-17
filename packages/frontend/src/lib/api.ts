@@ -38,6 +38,7 @@ export async function getUserSettings() {
     boccoConfigured: boolean;
     deliveryStartHour: number;
     deliveryEndHour: number;
+    markFeedlyRead: boolean;
   }>('/user/settings');
 }
 
@@ -50,6 +51,7 @@ export async function updateUserSettings(settings: {
   bocco_room_id?: string;
   delivery_start_hour?: number;
   delivery_end_hour?: number;
+  mark_feedly_read?: boolean;
 }) {
   return fetchApi<{ success: boolean }>('/user/settings', {
     method: 'PUT',

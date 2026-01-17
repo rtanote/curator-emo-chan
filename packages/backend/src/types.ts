@@ -9,6 +9,7 @@ export interface User {
   bocco_room_id: string | null;
   delivery_start_hour: number;
   delivery_end_hour: number;
+  mark_feedly_read: number;
   created_at: string;
   updated_at: string;
 }
@@ -80,6 +81,7 @@ export interface PendingDelivery {
   category: string;
   article_count: number;
   message_text: string;
+  article_ids: string | null;
   generated_at: string;
   delivered: number;
   delivered_at: string | null;
@@ -100,6 +102,7 @@ export interface FeedlyCategory {
 
 export interface FeedlyEntry {
   id: string;
+  fingerprint?: string;
   title: string;
   content?: { content: string };
   summary?: { content: string };

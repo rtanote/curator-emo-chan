@@ -1,4 +1,4 @@
-import type { Feed, FeedlySubscription, FeedlyEntry, User } from '../types';
+import type { FeedlySubscription, FeedlyEntry, User } from '../types';
 
 const FEEDLY_BASE_URL = 'https://cloud.feedly.com/v3';
 
@@ -126,5 +126,34 @@ export class FeedlySyncService {
 
     const data: { items: FeedlyEntry[] } = await response.json();
     return data.items ?? [];
+  }
+
+  /**
+   * Mark entries as read in Feedly
+   * API: POST /v3/markers
+   */
+  async markAsRead(userId: string, entryIds: string[]): Promise<void> {
+    if (entryIds.length === 0) return;
+
+    const accessToken = await this.getAccessToken(userId);
+
+    const response = await fetch(`${FEEDLY_BASE_URL}/markers`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'markAsRead',
+        type: 'entries',
+        entryIds: entryIds,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`Feedly markAsRead error: ${response.status} - ${errorText}`);
+      throw new Error(`Feedly markAsRead error: ${response.status}`);
+    }
   }
 }

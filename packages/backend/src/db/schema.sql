@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   bocco_room_id TEXT,
   delivery_start_hour INTEGER DEFAULT 6,
   delivery_end_hour INTEGER DEFAULT 9,
+  mark_feedly_read INTEGER DEFAULT 0,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -98,10 +99,23 @@ CREATE TABLE IF NOT EXISTS pending_deliveries (
   category TEXT NOT NULL,
   article_count INTEGER NOT NULL,
   message_text TEXT NOT NULL,
+  article_ids TEXT,
   generated_at TEXT NOT NULL,
   delivered INTEGER DEFAULT 0,
   delivered_at TEXT,
   FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+-- Delivered articles table (for duplicate check)
+CREATE TABLE IF NOT EXISTS delivered_articles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  article_id TEXT NOT NULL,
+  fingerprint TEXT,
+  title TEXT,
+  delivered_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  UNIQUE(user_id, article_id)
 );
 
 -- Indexes for performance
@@ -115,6 +129,8 @@ CREATE INDEX IF NOT EXISTS idx_delivery_logs_delivered_at ON delivery_logs(deliv
 CREATE INDEX IF NOT EXISTS idx_daily_delivery_status_user_date ON daily_delivery_status(user_id, delivery_date);
 CREATE INDEX IF NOT EXISTS idx_pending_deliveries_user_date ON pending_deliveries(user_id, delivery_date);
 CREATE INDEX IF NOT EXISTS idx_pending_deliveries_delivered ON pending_deliveries(delivered);
+CREATE INDEX IF NOT EXISTS idx_delivered_articles_user_id ON delivered_articles(user_id);
+CREATE INDEX IF NOT EXISTS idx_delivered_articles_article_id ON delivered_articles(user_id, article_id);
 
 -- Insert default user for prototype
 INSERT OR IGNORE INTO users (id, created_at, updated_at) VALUES ('default', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);

@@ -3,6 +3,16 @@ import type { Env } from '../index';
 import { BoccoDeliveryService } from '../services/bocco';
 import type { DeliveryLog, User, BoccoWebhookPayload, PendingDelivery } from '../types';
 
+/**
+ * Get current date string in JST (YYYY-MM-DD format)
+ */
+function getJSTDateString(): string {
+  const now = new Date();
+  const jstOffset = 9 * 60 * 60 * 1000; // JST is UTC+9
+  const jstDate = new Date(now.getTime() + jstOffset);
+  return jstDate.toISOString().split('T')[0];
+}
+
 export const deliveryRoutes = new Hono<{ Bindings: Env }>();
 export const webhookRoutes = new Hono<{ Bindings: Env }>();
 
@@ -61,7 +71,7 @@ deliveryRoutes.get('/history', async (c) => {
 // GET /api/delivery/status - Get today's delivery status
 deliveryRoutes.get('/status', async (c) => {
   const userId = 'default';
-  const today = new Date().toISOString().split('T')[0];
+  const today = getJSTDateString();
 
   const status = await c.env.DB.prepare(
     'SELECT * FROM daily_delivery_status WHERE user_id = ? AND delivery_date = ?'
@@ -79,7 +89,7 @@ deliveryRoutes.get('/status', async (c) => {
 // POST /api/delivery/reset-today - Reset today's delivery status (debug)
 deliveryRoutes.post('/reset-today', async (c) => {
   const userId = 'default';
-  const today = new Date().toISOString().split('T')[0];
+  const today = getJSTDateString();
 
   await c.env.DB.prepare(
     'DELETE FROM daily_delivery_status WHERE user_id = ? AND delivery_date = ?'
@@ -131,7 +141,7 @@ deliveryRoutes.post('/pre-generate', async (c) => {
 // GET /api/delivery/pending - Get pending deliveries for today
 deliveryRoutes.get('/pending', async (c) => {
   const userId = 'default';
-  const today = new Date().toISOString().split('T')[0];
+  const today = getJSTDateString();
 
   const pending = await c.env.DB.prepare(
     `SELECT * FROM pending_deliveries

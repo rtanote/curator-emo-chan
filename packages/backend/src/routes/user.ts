@@ -22,6 +22,7 @@ userRoutes.get('/settings', async (c) => {
     boccoConfigured: !!user.bocco_access_token && !!user.bocco_room_id,
     deliveryStartHour: user.delivery_start_hour,
     deliveryEndHour: user.delivery_end_hour,
+    markFeedlyRead: user.mark_feedly_read === 1,
   });
 });
 
@@ -37,6 +38,7 @@ userRoutes.put('/settings', async (c) => {
     bocco_room_id?: string;
     delivery_start_hour?: number;
     delivery_end_hour?: number;
+    mark_feedly_read?: boolean;
   }>();
 
   const now = new Date().toISOString();
@@ -76,6 +78,10 @@ userRoutes.put('/settings', async (c) => {
   if (body.delivery_end_hour !== undefined) {
     updates.push('delivery_end_hour = ?');
     values.push(body.delivery_end_hour);
+  }
+  if (body.mark_feedly_read !== undefined) {
+    updates.push('mark_feedly_read = ?');
+    values.push(body.mark_feedly_read ? 1 : 0);
   }
 
   if (updates.length === 0) {
