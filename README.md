@@ -50,7 +50,7 @@ cd packages/backend
 npx wrangler d1 create bocco-news-db
 ```
 
-表示された `database_id` を `packages/backend/wrangler.toml` に設定。
+表示された `database_id` を `packages/backend/wrangler.toml` に設定（`wrangler.toml.example` をコピーして作成）。
 
 ### 3. データベースマイグレーション
 
@@ -97,30 +97,44 @@ npm run dev
 
 ## 本番環境へのデプロイ
 
+> **⚠️ セキュリティに関する重要な注意**
+>
+> Cloudflare Workers にデプロイすると、パブリックなURLが自動生成されます。
+> 管理画面（フロントエンド）は **Cloudflare Access** 等を設定して、認証なしでアクセスできないようにしてください。
+> API キー認証だけでは、管理画面のURLを知っている人が誰でもアクセスできてしまいます。
+
 ### バックエンド
 
-#### 1. シークレットの設定
+#### 1. wrangler.toml の作成
+
+`packages/backend/wrangler.toml.example` をコピーして `wrangler.toml` を作成し、値を設定：
 
 ```bash
 cd packages/backend
+cp wrangler.toml.example wrangler.toml
+# database_id, ALLOWED_ORIGINS を編集
+```
 
+#### 2. シークレットの設定
+
+```bash
 # OpenAI API Key
 npx wrangler secret put OPENAI_API_KEY
 
-# API Key (フロントエンドとの認証用)
+# API Key (フロントエンドとの認証用、openssl rand -hex 32 で生成)
 npx wrangler secret put API_KEY
 
 # BOCCO Webhook Secret
 npx wrangler secret put BOCCO_WEBHOOK_SECRET
 ```
 
-#### 2. データベースマイグレーション（本番）
+#### 3. データベースマイグレーション（本番）
 
 ```bash
 npx wrangler d1 execute bocco-news-db --remote --file=./schema.sql
 ```
 
-#### 3. デプロイ
+#### 4. デプロイ
 
 ```bash
 npx wrangler deploy
@@ -128,18 +142,21 @@ npx wrangler deploy
 
 ### フロントエンド
 
-#### 1. 環境変数の設定
+#### 1. wrangler.toml の作成
 
-`packages/frontend/.env.production` を作成：
+`packages/frontend/wrangler.toml.example` をコピーして `wrangler.toml` を作成し、値を設定：
 
+```bash
+cd packages/frontend
+cp wrangler.toml.example wrangler.toml
+# API_BASE_URL, NEXT_PUBLIC_API_BASE_URL, NEXT_PUBLIC_API_KEY を編集
 ```
-NEXT_PUBLIC_API_KEY=<your-api-key>
-```
+
+`NEXT_PUBLIC_API_KEY` はバックエンドの `API_KEY` と同じ値を設定してください。
 
 #### 2. ビルドとデプロイ
 
 ```bash
-cd packages/frontend
 npm run build
 npm run deploy
 ```
