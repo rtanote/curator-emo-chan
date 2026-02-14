@@ -1,7 +1,7 @@
-// In production, call backend directly so browser sends Cloudflare Access cookies
+// In production, use API_BASE_URL env var (set in wrangler.toml)
 // In development, use relative path (proxied via Next.js rewrites)
-const API_BASE = typeof window !== 'undefined' && window.location.hostname.includes('workers.dev')
-  ? 'https://bocco-news-curator.rtagaya.workers.dev/api'
+const API_BASE = typeof window !== 'undefined' && process.env.NEXT_PUBLIC_API_BASE_URL
+  ? `${process.env.NEXT_PUBLIC_API_BASE_URL}/api`
   : '/api';
 
 // API Key for authentication (injected at build time)

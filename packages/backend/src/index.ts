@@ -25,6 +25,7 @@ export type Env = {
   APP_BASE_URL: string;
   SHORT_URL_DOMAIN: string;
   API_KEY: string;
+  ALLOWED_ORIGINS: string;
 };
 
 const app = new Hono<{ Bindings: Env }>();
@@ -34,11 +35,12 @@ app.use('*', logger());
 app.use(
   '*',
   cors({
-    origin: [
-      'http://localhost:3000',
-      'http://localhost:3001',
-      'https://bocco-news-frontend.rtagaya.workers.dev',
-    ],
+    origin: (origin, c) => {
+      const allowed = (c.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:3001')
+        .split(',')
+        .map((s: string) => s.trim());
+      return allowed.includes(origin) ? origin : allowed[0];
+    },
     credentials: true,
   })
 );

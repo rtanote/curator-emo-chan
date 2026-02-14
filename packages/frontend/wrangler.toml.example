@@ -1,0 +1,10 @@
+name = "bocco-news-frontend"
+compatibility_date = "2025-05-05"
+compatibility_flags = ["nodejs_compat"]
+main = ".open-next/worker.js"
+assets = { directory = ".open-next/assets", binding = "ASSETS" }
+
+[vars]
+API_BASE_URL = "https://your-backend.your-subdomain.workers.dev"
+NEXT_PUBLIC_API_BASE_URL = "https://your-backend.your-subdomain.workers.dev"
+NEXT_PUBLIC_API_KEY = "your-api-key-here"

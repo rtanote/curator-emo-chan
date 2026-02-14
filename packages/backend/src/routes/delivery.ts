@@ -33,7 +33,6 @@ deliveryRoutes.post('/trigger', async (c) => {
       return c.json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
-        stack: error instanceof Error ? error.stack : undefined
       }, 500);
     }
   }
@@ -161,9 +160,13 @@ deliveryRoutes.get('/pending', async (c) => {
 
 // POST /api/webhook/bocco/radar - BOCCO radar webhook receiver
 webhookRoutes.post('/bocco/radar', async (c) => {
-  // Validate webhook secret (sent by BOCCO Platform API)
-  const webhookSecret = c.req.header('X-Platform-API-Secret');
-  if (webhookSecret !== c.env.BOCCO_WEBHOOK_SECRET) {
+  // Validate webhook secret using timing-safe comparison
+  const webhookSecret = c.req.header('X-Platform-API-Secret') || '';
+  const expected = c.env.BOCCO_WEBHOOK_SECRET || '';
+  const encoder = new TextEncoder();
+  const a = encoder.encode(webhookSecret);
+  const b = encoder.encode(expected);
+  if (a.byteLength !== b.byteLength || !crypto.subtle.timingSafeEqual(a, b)) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
